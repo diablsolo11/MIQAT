@@ -1,1 +1,72 @@
+name: Build Miqat APK
 
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Setup Capacitor Android
+        run: |
+          npm install --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
+          npx cap init "Miqat" "com.miqat.prayer" --web-dir dist
+          npx cap add android
+
+      - name: Configure Arabic name and permissions
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+
+          strings_path = Path("android/app/src/main/res/values/strings.xml")
+          s = strings_path.read_text(encoding="utf-8")
+          s = s.replace(">Miqat<", ">ميقات<")
+          strings_path.write_text(s, encoding="utf-8")
+
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          m = manifest_path.read_text(encoding="utf-8")
+          perms = [
+              '    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
+              '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
+              '    <uses-permission android:name="android.permission.VIBRATE" />',
+          ]
+          missing = [p for p in perms if p.strip() not in m]
+          if missing:
+              m = m.replace("</manifest>", "\n".join(missing) + "\n</manifest>")
+              manifest_path.write_text(m, encoding="utf-8")
+          EOF
+
+      - name: Sync and build APK
+        run: |
+          npx cap sync android
+          chmod +x android/gradlew
+          cd android && ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: miqat-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
