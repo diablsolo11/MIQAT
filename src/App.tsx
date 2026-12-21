@@ -1,0 +1,736 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Clock,
+  Compass,
+  Square,
+  Volume2,
+} from 'lucide-react';
+import { CityPickerModal } from './components/CityPickerModal';
+import { PrayerTimesView } from './components/PrayerTimesView';
+import { QiblaView } from './components/QiblaView';
+import { SettingsModal } from './components/SettingsModal';
+import { DEFAULT_CITY } from './data/cities';
+import {
+  AUDIO_PRESETS,
+  playAdhanAudio,
+  playReminderSignal,
+  stopAdhanPlayback,
+} from './lib/adhanAudio';
+import {
+  getCurrentCoords,
+  getGeoErrorMessageAr,
+  resolveLocationFromCoords,
+  type GeoErrorCode,
+} from './lib/geolocation';
+import {
+  PRAYER_LABELS,
+  applyMinuteOffset,
+  buildWeeklyOffline,
+  calculatePrayerScheduleOffline,
+  computeQiblaBearing,
+  fetchMonthlyFromAladhan,
+  formatTimeDisplay,
+  getCityNowParts,
+  isNightTime,
+  resolveNextPrayer,
+  timeToSeconds,
+} from './lib/prayerCalc';
+import type {
+  AppSettings,
+  CityLocation,
+  ObligatoryPrayerKey,
+  PrayerKey,
+  PrayerSchedule,
+  TabId,
+} from './types';
+
+const STORAGE_CITY = 'miqat_city_v1';
+const STORAGE_SETTINGS = 'miqat_settings_v3';
+
+const DEFAULT_SETTINGS: AppSettings = {
+  methodId: 19, // وزارة الشؤون الدينية والأوقاف - الجزائر
+  asrSchool: 0,
+  timeFormat: '24h',
+  theme: 'light',
+  audioPreset: 'dosari',
+  volume: 0.85,
+  notificationsEnabled: false,
+  prePrayerEnabled: true,
+  prePrayerMinutes: 15,
+  iqamahEnabled: true,
+  iqamahDelays: {
+    Fajr: 20,
+    Dhuhr: 15,
+    Asr: 15,
+    Maghrib: 10,
+    Isha: 15,
+  },
+  alerts: {
+    Fajr: 'adhan',
+    Sunrise: 'silent',
+    Dhuhr: 'adhan',
+    Asr: 'adhan',
+    Maghrib: 'adhan',
+    Isha: 'adhan',
+  },
+  offsets: {
+    Fajr: 0,
+    Sunrise: 0,
+    Dhuhr: 0,
+    Asr: 0,
+    Maghrib: 0,
+    Isha: 0,
+  },
+};
+
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+const NAV_ITEMS: { id: TabId; label: string; icon: typeof Clock }[] = [
+  { id: 'times', label: 'المواقيت', icon: Clock },
+  { id: 'qibla', label: 'القبلة', icon: Compass },
+];
+
+export default function App() {
+  const [activeTab, setActiveTab] = useState<TabId>('times');
+  const [city, setCity] = useState<CityLocation>(() => readJson(STORAGE_CITY, DEFAULT_CITY));
+  const [settings, setSettings] = useState<AppSettings>(() => {
+    const saved = readJson<Partial<AppSettings>>(STORAGE_SETTINGS, {});
+    return {
+      ...DEFAULT_SETTINGS,
+      ...saved,
+      iqamahDelays: { ...DEFAULT_SETTINGS.iqamahDelays, ...(saved.iqamahDelays ?? {}) },
+      alerts: { ...DEFAULT_SETTINGS.alerts, ...(saved.alerts ?? {}) },
+      offsets: { ...DEFAULT_SETTINGS.offsets, ...(saved.offsets ?? {}) },
+    };
+  });
+
+  const [cityPickerOpen, setCityPickerOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const [now, setNow] = useState<Date>(() => new Date());
+  const [apiMonthSchedules, setApiMonthSchedules] = useState<PrayerSchedule[]>([]);
+
+  // Audio playback state
+  const [isPlayingAudio, setIsPlayingAudio] = useState(false);
+  const [audioNotice, setAudioNotice] = useState<string | null>(null);
+  const [activeAdhanBanner, setActiveAdhanBanner] = useState<string | null>(null);
+  const [notificationStatus, setNotificationStatus] = useState<string | null>(null);
+
+  const [locating, setLocating] = useState(false);
+  const [locationNotice, setLocationNotice] = useState<string | null>(null);
+
+  const triggeredEventsRef = useRef<Set<string>>(new Set());
+  const autoLocatedRef = useRef(false);
+
+  // Sync .dark class on <html>
+  useEffect(() => {
+    const root = document.documentElement;
+    if (settings.theme === 'dark') {
+      root.classList.add('dark');
+    } else {
+      root.classList.remove('dark');
+    }
+  }, [settings.theme]);
+
+  // Persist settings
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_SETTINGS, JSON.stringify(settings));
+    } catch {
+      // ignore
+    }
+  }, [settings]);
+
+  const handleSelectCity = useCallback((nextCity: CityLocation) => {
+    setCity(nextCity);
+    setLocationNotice(null);
+    try {
+      localStorage.setItem(STORAGE_CITY, JSON.stringify(nextCity));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleDetectLocation = useCallback(async (silentOnFailure = false) => {
+    setLocating(true);
+    if (!silentOnFailure) setLocationNotice(null);
+    try {
+      const { lat, lng } = await getCurrentCoords();
+      const detected = await resolveLocationFromCoords(lat, lng);
+      setCity(detected);
+      try {
+        localStorage.setItem(STORAGE_CITY, JSON.stringify(detected));
+      } catch {
+        // ignore
+      }
+      if (!silentOnFailure) {
+        const label = detected.wilayaCode
+          ? `ولاية ${detected.nameAr} (${detected.wilayaCode})`
+          : detected.nameAr;
+        setLocationNotice(`تم تحديد موقعك: ${label}`);
+      }
+    } catch (err) {
+      if (!silentOnFailure) {
+        const code = (err as { code?: GeoErrorCode })?.code;
+        setLocationNotice(getGeoErrorMessageAr(code));
+      }
+    } finally {
+      setLocating(false);
+    }
+  }, []);
+
+  // Automatically detect the user's wilaya on first visit if no city was saved yet
+  useEffect(() => {
+    if (autoLocatedRef.current) return;
+    autoLocatedRef.current = true;
+    try {
+      const savedCity = localStorage.getItem(STORAGE_CITY);
+      if (!savedCity) {
+        void handleDetectLocation(true);
+      }
+    } catch {
+      void handleDetectLocation(true);
+    }
+  }, [handleDetectLocation]);
+
+  // Live 1-second clock ticker
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNow(new Date());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  // Fetch accurate monthly schedule from Aladhan API when city/method/school/month changes
+  const cityNowParts = useMemo(
+    () => getCityNowParts(city.timezone, now),
+    [city.timezone, now]
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    setApiMonthSchedules([]);
+
+    fetchMonthlyFromAladhan(
+      city,
+      settings.methodId,
+      settings.asrSchool,
+      cityNowParts.year,
+      cityNowParts.month
+    )
+      .then((rows) => {
+        if (!cancelled && rows.length > 0) {
+          setApiMonthSchedules(rows);
+        }
+      })
+      .catch(() => {
+        // Gracefully remain on built-in astronomical calculator
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [city, settings.methodId, settings.asrSchool, cityNowParts.year, cityNowParts.month]);
+
+  // Stop audio on unmount
+  useEffect(() => {
+    return () => {
+      stopAdhanPlayback();
+    };
+  }, []);
+
+  // Compute today's schedule & next 7 days (preferring API, seamlessly falling back to astronomical math)
+  const weeklySchedules = useMemo<PrayerSchedule[]>(() => {
+    const offlineWeek = buildWeeklyOffline(city, settings.methodId, settings.asrSchool, now);
+    if (apiMonthSchedules.length === 0) return offlineWeek;
+
+    return offlineWeek.map((fallbackDay) => {
+      const match = apiMonthSchedules.find((d) => d.dateKey === fallbackDay.dateKey);
+      return match ?? fallbackDay;
+    });
+  }, [apiMonthSchedules, city, settings.methodId, settings.asrSchool, now]);
+
+  const todaySchedule = weeklySchedules[0];
+  const tomorrowSchedule = useMemo(() => {
+    if (weeklySchedules[1]) return weeklySchedules[1];
+    const base = new Date(Date.UTC(cityNowParts.year, cityNowParts.month - 1, cityNowParts.day + 1, 12));
+    return calculatePrayerScheduleOffline(
+      base.getUTCFullYear(),
+      base.getUTCMonth() + 1,
+      base.getUTCDate(),
+      city,
+      settings.methodId,
+      settings.asrSchool
+    );
+  }, [weeklySchedules, cityNowParts.year, cityNowParts.month, cityNowParts.day, city, settings.methodId, settings.asrSchool]);
+
+  const adjustedTodayTimings = useMemo<Record<PrayerKey, string>>(() => {
+    return {
+      Fajr: applyMinuteOffset(todaySchedule.timings.Fajr, settings.offsets.Fajr || 0),
+      Sunrise: applyMinuteOffset(todaySchedule.timings.Sunrise, settings.offsets.Sunrise || 0),
+      Dhuhr: applyMinuteOffset(todaySchedule.timings.Dhuhr, settings.offsets.Dhuhr || 0),
+      Asr: applyMinuteOffset(todaySchedule.timings.Asr, settings.offsets.Asr || 0),
+      Maghrib: applyMinuteOffset(todaySchedule.timings.Maghrib, settings.offsets.Maghrib || 0),
+      Isha: applyMinuteOffset(todaySchedule.timings.Isha, settings.offsets.Isha || 0),
+    };
+  }, [todaySchedule.timings, settings.offsets]);
+
+  const tomorrowFajrAdjusted = applyMinuteOffset(
+    tomorrowSchedule.timings.Fajr,
+    settings.offsets.Fajr || 0
+  );
+
+  const nextPrayer = useMemo(
+    () =>
+      resolveNextPrayer(
+        adjustedTodayTimings,
+        tomorrowFajrAdjusted,
+        cityNowParts.secondsSinceMidnight
+      ),
+    [adjustedTodayTimings, tomorrowFajrAdjusted, cityNowParts.secondsSinceMidnight]
+  );
+
+  const activeIqamah = useMemo(() => {
+    if (!settings.iqamahEnabled) return null;
+    const obligatory: ObligatoryPrayerKey[] = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
+    for (const key of obligatory) {
+      const adhanSec = timeToSeconds(adjustedTodayTimings[key]);
+      const delayMin = settings.iqamahDelays[key] ?? 0;
+      const iqamahSec = adhanSec + delayMin * 60;
+      if (
+        delayMin > 0 &&
+        cityNowParts.secondsSinceMidnight >= adhanSec &&
+        cityNowParts.secondsSinceMidnight < iqamahSec
+      ) {
+        return {
+          key,
+          remainingSeconds: iqamahSec - cityNowParts.secondsSinceMidnight,
+          iqamahTimeHHMM: applyMinuteOffset(adjustedTodayTimings[key], delayMin),
+        };
+      }
+    }
+    return null;
+  }, [
+    settings.iqamahEnabled,
+    settings.iqamahDelays,
+    adjustedTodayTimings,
+    cityNowParts.secondsSinceMidnight,
+  ]);
+
+  const nightModeVisual = isNightTime(adjustedTodayTimings, cityNowParts.secondsSinceMidnight);
+  const qiblaDegrees = useMemo(() => computeQiblaBearing(city.lat, city.lng), [city.lat, city.lng]);
+
+  const cityClockLabel = formatTimeDisplay(
+    `${String(cityNowParts.hour).padStart(2, '0')}:${String(cityNowParts.minute).padStart(2, '0')}`,
+    settings.timeFormat
+  );
+
+  const handleStopAudio = useCallback(() => {
+    stopAdhanPlayback();
+    setIsPlayingAudio(false);
+    setActiveAdhanBanner(null);
+    setAudioNotice(null);
+  }, []);
+
+  const triggerVibration = useCallback((): void => {
+    if ('vibrate' in navigator) {
+      try {
+        navigator.vibrate([250, 120, 250, 120, 400]);
+      } catch {
+        // ignore
+      }
+    }
+  }, []);
+
+  const handlePreviewAudio = useCallback(() => {
+    const preset = AUDIO_PRESETS.find((p) => p.id === settings.audioPreset) ?? AUDIO_PRESETS[0];
+    setAudioNotice(null);
+    setIsPlayingAudio(true);
+    setActiveAdhanBanner(`جاري تشغيل: ${preset.labelAr}`);
+    void playAdhanAudio(
+      preset.id,
+      settings.volume,
+      () => {
+        setIsPlayingAudio(false);
+        setActiveAdhanBanner(null);
+      },
+      () => {
+        setIsPlayingAudio(false);
+        setAudioNotice('تعذّر تشغيل ملف الأذان. تأكد من رفع الصوت وإعادة المحاولة.');
+      }
+    );
+  }, [settings.audioPreset, settings.volume]);
+
+  // Trigger pre-prayer reminder (default 15 min before), Adhan, and Iqamah reminders automatically
+  useEffect(() => {
+    const currentHHMM = `${String(cityNowParts.hour).padStart(2, '0')}:${String(cityNowParts.minute).padStart(2, '0')}`;
+    if (cityNowParts.second > 3) return;
+
+    const sendBrowserNotification = (title: string, body: string) => {
+      if (
+        settings.notificationsEnabled &&
+        'Notification' in window &&
+        Notification.permission === 'granted'
+      ) {
+        try {
+          new Notification(title, { body });
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    const obligatoryPrayers: ObligatoryPrayerKey[] = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
+
+    // 1. Pre-prayer approaching reminder (with sound, default 15 minutes before)
+    if (settings.prePrayerEnabled && settings.prePrayerMinutes > 0) {
+      obligatoryPrayers.forEach((key) => {
+        if (settings.alerts[key] === 'silent') return;
+        const preHHMM = applyMinuteOffset(adjustedTodayTimings[key], -settings.prePrayerMinutes);
+        if (preHHMM !== currentHHMM) return;
+
+        const triggerId = `${cityNowParts.dateKey}_${key}_pre_${settings.prePrayerMinutes}`;
+        if (triggeredEventsRef.current.has(triggerId)) return;
+        triggeredEventsRef.current.add(triggerId);
+
+        const label = `اقترب موعد صلاة ${PRAYER_LABELS[key]} (بعد ${settings.prePrayerMinutes} دقيقة)`;
+        triggerVibration();
+        setIsPlayingAudio(true);
+        void playReminderSignal('pre', settings.volume, () => setIsPlayingAudio(false));
+        setActiveAdhanBanner(label);
+        setAudioNotice(null);
+        sendBrowserNotification(
+          label,
+          `${city.nameAr} · الأذان على الساعة ${formatTimeDisplay(adjustedTodayTimings[key], settings.timeFormat)}`
+        );
+      });
+    }
+
+    // 2. Adhan at prayer time
+    (['Fajr', 'Sunrise', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'] as PrayerKey[]).forEach((key) => {
+      if (adjustedTodayTimings[key] !== currentHHMM) return;
+      const triggerId = `${cityNowParts.dateKey}_${key}_adhan`;
+      if (triggeredEventsRef.current.has(triggerId)) return;
+      triggeredEventsRef.current.add(triggerId);
+
+      if (settings.alerts[key] === 'silent') return;
+
+      const label = `حان الآن وقت صلاة ${PRAYER_LABELS[key]}`;
+      triggerVibration();
+      setActiveAdhanBanner(label);
+      setIsPlayingAudio(true);
+
+      void playAdhanAudio(
+        settings.audioPreset,
+        settings.volume,
+        () => setIsPlayingAudio(false),
+        () => {
+          setIsPlayingAudio(false);
+          setAudioNotice('اضغط على زر تجربة صوت الأذان للسماح للمتصفح بتشغيل الصوت.');
+        }
+      );
+
+      sendBrowserNotification(
+        label,
+        `${city.nameAr} · ${formatTimeDisplay(currentHHMM, settings.timeFormat)}`
+      );
+    });
+
+    // 3. Iqamah reminder after Adhan
+    if (settings.iqamahEnabled) {
+      obligatoryPrayers.forEach((key) => {
+        if (settings.alerts[key] === 'silent') return;
+        const delayMin = settings.iqamahDelays[key] ?? 0;
+        if (delayMin <= 0) return;
+
+        const iqamahHHMM = applyMinuteOffset(adjustedTodayTimings[key], delayMin);
+        if (iqamahHHMM !== currentHHMM) return;
+
+        const triggerId = `${cityNowParts.dateKey}_${key}_iqamah_${delayMin}`;
+        if (triggeredEventsRef.current.has(triggerId)) return;
+        triggeredEventsRef.current.add(triggerId);
+
+        const label = `حان الآن وقت إقامة صلاة ${PRAYER_LABELS[key]}`;
+        triggerVibration();
+        setIsPlayingAudio(true);
+        void playReminderSignal('iqamah', settings.volume, () => setIsPlayingAudio(false));
+        setActiveAdhanBanner(label);
+        setAudioNotice(null);
+        sendBrowserNotification(
+          label,
+          `${city.nameAr} · ${formatTimeDisplay(currentHHMM, settings.timeFormat)}`
+        );
+      });
+    }
+  }, [
+    cityNowParts.dateKey,
+    cityNowParts.hour,
+    cityNowParts.minute,
+    cityNowParts.second,
+    adjustedTodayTimings,
+    settings.alerts,
+    settings.audioPreset,
+    settings.volume,
+    settings.notificationsEnabled,
+    settings.prePrayerEnabled,
+    settings.prePrayerMinutes,
+    settings.iqamahEnabled,
+    settings.iqamahDelays,
+    settings.timeFormat,
+    city.nameAr,
+    triggerVibration,
+  ]);
+
+  const handleUpdateSettings = (patch: Partial<AppSettings>) => {
+    setSettings((prev) => ({ ...prev, ...patch }));
+  };
+
+  const handleUpdateOffset = (key: PrayerKey, value: number) => {
+    setSettings((prev) => ({
+      ...prev,
+      offsets: { ...prev.offsets, [key]: value },
+    }));
+  };
+
+  const handleUpdateIqamahDelay = (key: ObligatoryPrayerKey, value: number) => {
+    setSettings((prev) => ({
+      ...prev,
+      iqamahDelays: { ...prev.iqamahDelays, [key]: value },
+    }));
+  };
+
+  const handleTestReminder = (kind: 'pre' | 'iqamah') => {
+    const sampleKey: ObligatoryPrayerKey =
+      nextPrayer.key === 'Sunrise' ? 'Dhuhr' : nextPrayer.key;
+    setIsPlayingAudio(true);
+    void playReminderSignal(kind, settings.volume, () => {
+      setIsPlayingAudio(false);
+      setActiveAdhanBanner(null);
+    });
+    triggerVibration();
+    setActiveAdhanBanner(
+      kind === 'pre'
+        ? `اقترب موعد صلاة ${PRAYER_LABELS[sampleKey]} (صوت أصلي)`
+        : `إقامة الصلاة من المسجد الحرام · الشيخ فاروق حضراوي`
+    );
+    setAudioNotice(null);
+  };
+
+  const handleCycleAlert = (key: PrayerKey) => {
+    setSettings((prev) => ({
+      ...prev,
+      alerts: {
+        ...prev.alerts,
+        [key]: prev.alerts[key] === 'silent' ? 'adhan' : 'silent',
+      },
+    }));
+  };
+
+  const handleRequestNotifications = async () => {
+    if (!('Notification' in window)) {
+      setNotificationStatus('المتصفح الحالي لا يدعم إشعارات سطح المكتب.');
+      return;
+    }
+    if (settings.notificationsEnabled) {
+      setSettings((prev) => ({ ...prev, notificationsEnabled: false }));
+      setNotificationStatus('تم إيقاف إشعارات المتصفح.');
+      return;
+    }
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm === 'granted') {
+        setSettings((prev) => ({ ...prev, notificationsEnabled: true }));
+        setNotificationStatus('تم تفعيل الإشعارات بنجاح.');
+      } else {
+        setSettings((prev) => ({ ...prev, notificationsEnabled: false }));
+        setNotificationStatus('تم رفض إذن الإشعارات من المتصفح.');
+      }
+    } catch {
+      setNotificationStatus('تعذّر طلب إذن الإشعارات حالياً.');
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#f6f6f2] dark:bg-[#0b1116] text-[#16221f] dark:text-[#eef2f0] transition-colors">
+      {/* Top Bar Contract: 3 zones — wordmark, single-line nav links, 1 primary action */}
+      <header className="sticky top-0 z-30 h-14 sm:h-16 bg-[#f6f6f2]/90 dark:bg-[#0b1116]/90 backdrop-blur-md border-b border-[#e8e6df] dark:border-[#1c252f]">
+        <div className="max-w-6xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
+          {/* Zone 1: Single text wordmark */}
+          <button
+            type="button"
+            onClick={() => setActiveTab('times')}
+            className="font-display text-2xl sm:text-[26px] font-bold text-[#0f5c4d] dark:text-[#58d2b6] whitespace-nowrap shrink-0 leading-none cursor-pointer"
+          >
+            ميقات
+          </button>
+
+          {/* Zone 2: 4 single-line navigation links */}
+          <nav
+            className="hidden lg:flex items-center gap-7"
+            aria-label="التنقل الرئيسي"
+          >
+            {NAV_ITEMS.map((item) => {
+              const active = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveTab(item.id)}
+                  className={`relative py-2 text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                    active
+                      ? 'text-[#0f5c4d] dark:text-[#58d2b6]'
+                      : 'text-[#55645f] dark:text-[#98a7b3] hover:text-[#16221f] dark:hover:text-white'
+                  }`}
+                >
+                  {item.label}
+                  {active && (
+                    <span
+                      className="absolute bottom-0 right-0 left-0 h-[2px] bg-[#0f5c4d] dark:bg-[#58d2b6] rounded-full"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Zone 3: 1 primary action */}
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            className="min-h-[40px] px-4 py-2 rounded-xl bg-[#0f5c4d] hover:bg-[#0c4b3f] dark:bg-[#22856f] dark:hover:bg-[#1d7360] text-white text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+          >
+            الإعدادات
+          </button>
+        </div>
+      </header>
+
+      {/* Active Adhan Alert Banner (shown only when Adhan/preview is playing) */}
+      {(activeAdhanBanner || audioNotice) && (
+        <div className="bg-[#0f5c4d] dark:bg-[#1c594b] text-white">
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Volume2 className="w-4 h-4 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-sm font-medium truncate">
+                  {activeAdhanBanner || 'تنبيه صوتي'}
+                </p>
+                {audioNotice && (
+                  <p className="text-xs text-white/80 truncate">{audioNotice}</p>
+                )}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleStopAudio}
+              className="min-h-[36px] px-3.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Square className="w-3.5 h-3.5" />
+              <span>إيقاف</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content */}
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-24 lg:pb-12">
+        {activeTab === 'times' && (
+          <PrayerTimesView
+            city={city}
+            todaySchedule={todaySchedule}
+            weeklySchedules={weeklySchedules}
+            settings={settings}
+            nextPrayer={nextPrayer}
+            activeIqamah={activeIqamah}
+            citySecondsSinceMidnight={cityNowParts.secondsSinceMidnight}
+            cityClockLabel={cityClockLabel}
+            isNight={nightModeVisual}
+            isPlayingAudio={isPlayingAudio}
+            qiblaDegrees={qiblaDegrees}
+            locating={locating}
+            locationNotice={locationNotice}
+            onOpenCityPicker={() => setCityPickerOpen(true)}
+            onDetectLocation={() => void handleDetectLocation(false)}
+            onOpenQibla={() => setActiveTab('qibla')}
+            onCycleAlert={handleCycleAlert}
+            onPreviewAudio={handlePreviewAudio}
+            onStopAudio={handleStopAudio}
+          />
+        )}
+
+        {activeTab === 'qibla' && (
+          <QiblaView
+            city={city}
+            onOpenCityPicker={() => setCityPickerOpen(true)}
+          />
+        )}
+      </main>
+
+      {/* Quiet Desktop Footer */}
+      <footer className="hidden lg:block border-t border-[#e8e6df] dark:border-[#1b242d] py-6">
+        <div className="max-w-6xl mx-auto px-6 flex items-center justify-between text-xs text-[#6a7772] dark:text-[#8696a2]">
+          <span>ميقات · مواقيت الصلاة والأذان واتجاه القبلة</span>
+          <span>يرجى التحقق من مواقيت مسجد منطقتك عند الحاجة</span>
+        </div>
+      </footer>
+
+      {/* Mobile Bottom Tab Bar (Thumb Zone) */}
+      <nav
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 pb-safe bg-white/95 dark:bg-[#111820]/95 backdrop-blur-md border-t border-[#e6e4de] dark:border-[#1f2933] grid grid-cols-2"
+        aria-label="شريط التنقل السفلي"
+      >
+        {NAV_ITEMS.map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setActiveTab(item.id)}
+              className={`flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+                active
+                  ? 'text-[#0f5c4d] dark:text-[#58d2b6]'
+                  : 'text-[#66746f] dark:text-[#8fa0ac]'
+              }`}
+            >
+              <Icon className="w-5 h-5" />
+              <span className="text-[11px] font-medium whitespace-nowrap">{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* Modals */}
+      <CityPickerModal
+        open={cityPickerOpen}
+        currentCity={city}
+        onClose={() => setCityPickerOpen(false)}
+        onSelectCity={handleSelectCity}
+      />
+
+      <SettingsModal
+        open={settingsOpen}
+        settings={settings}
+        city={city}
+        isPlayingAudio={isPlayingAudio}
+        notificationStatus={notificationStatus}
+        onClose={() => setSettingsOpen(false)}
+        onUpdateSettings={handleUpdateSettings}
+        onUpdateOffset={handleUpdateOffset}
+        onUpdateIqamahDelay={handleUpdateIqamahDelay}
+        onOpenCityPicker={() => setCityPickerOpen(true)}
+        onPreviewAudio={handlePreviewAudio}
+        onStopAudio={handleStopAudio}
+        onTestReminder={handleTestReminder}
+        onRequestNotifications={handleRequestNotifications}
+      />
+    </div>
+  );
+}

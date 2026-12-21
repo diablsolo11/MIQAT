@@ -1,0 +1,432 @@
+import {
+  BellOff,
+  Compass,
+  LocateFixed,
+  MapPin,
+  Play,
+  Square,
+  Volume2,
+} from 'lucide-react';
+import { CALCULATION_METHODS } from '../data/cities';
+import { AUDIO_PRESETS } from '../lib/adhanAudio';
+import {
+  PRAYER_LABELS,
+  PRAYER_ORDER,
+  PRAYER_SUBTITLES,
+  applyMinuteOffset,
+  formatCountdown,
+  formatTimeDisplay,
+  timeToSeconds,
+} from '../lib/prayerCalc';
+import type { NextPrayerInfo } from '../lib/prayerCalc';
+import type {
+  AlertMode,
+  AppSettings,
+  CityLocation,
+  ObligatoryPrayerKey,
+  PrayerKey,
+  PrayerSchedule,
+} from '../types';
+
+export interface ActiveIqamahInfo {
+  key: ObligatoryPrayerKey;
+  remainingSeconds: number;
+  iqamahTimeHHMM: string;
+}
+
+const DAY_HERO_IMAGE = '/src/assets/images/hero_mosque_courtyard_1797855848351.jpg';
+const NIGHT_HERO_IMAGE = '/src/assets/images/sanctuary_dusk_horizon_1797855853115.jpg';
+
+interface PrayerTimesViewProps {
+  city: CityLocation;
+  todaySchedule: PrayerSchedule;
+  weeklySchedules: PrayerSchedule[];
+  settings: AppSettings;
+  nextPrayer: NextPrayerInfo;
+  activeIqamah: ActiveIqamahInfo | null;
+  citySecondsSinceMidnight: number;
+  cityClockLabel: string;
+  isNight: boolean;
+  isPlayingAudio: boolean;
+  qiblaDegrees: number;
+  locating: boolean;
+  locationNotice: string | null;
+  onOpenCityPicker: () => void;
+  onDetectLocation: () => void;
+  onOpenQibla: () => void;
+  onCycleAlert: (key: PrayerKey) => void;
+  onPreviewAudio: () => void;
+  onStopAudio: () => void;
+}
+
+const ALERT_MODE_LABEL: Record<AlertMode, string> = {
+  adhan: 'الأذان مفعّل',
+  silent: 'صامت',
+};
+
+export function PrayerTimesView({
+  city,
+  todaySchedule,
+  weeklySchedules,
+  settings,
+  nextPrayer,
+  activeIqamah,
+  citySecondsSinceMidnight,
+  cityClockLabel,
+  isNight,
+  isPlayingAudio,
+  qiblaDegrees,
+  locating,
+  locationNotice,
+  onOpenCityPicker,
+  onDetectLocation,
+  onOpenQibla,
+  onCycleAlert,
+  onPreviewAudio,
+  onStopAudio,
+}: PrayerTimesViewProps) {
+  const method =
+    CALCULATION_METHODS.find((m) => m.id === settings.methodId) ?? CALCULATION_METHODS[0];
+  const heroImg = isNight ? NIGHT_HERO_IMAGE : DAY_HERO_IMAGE;
+
+  return (
+    <div className="space-y-8">
+      {/* Sanctuary Hero Banner */}
+      <section className="relative rounded-3xl overflow-hidden bg-[#10201d] min-h-[340px] sm:min-h-[380px] flex flex-col justify-between p-6 sm:p-10 text-white">
+        <img
+          src={heroImg}
+          alt={isNight ? 'مئذنة مسجد عند الغسق' : 'فناء مسجد مغاربي عند الفجر'}
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover object-center"
+        />
+        <div
+          className="absolute inset-0 bg-gradient-to-t from-[#091311]/92 via-[#0c1a17]/65 to-[#091311]/45"
+          aria-hidden="true"
+        />
+
+        {/* Top row inside hero: Location & Dates (clean unboxed text metadata) */}
+        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+          <div className="space-y-1.5">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+              <button
+                type="button"
+                onClick={onOpenCityPicker}
+                className="group inline-flex items-center gap-2 text-white hover:text-[#d5ede6] transition-colors cursor-pointer"
+              >
+                <MapPin className="w-4 h-4 text-[#8fd4c3] shrink-0" />
+                <span className="text-base sm:text-lg font-semibold">
+                  {city.nameAr}
+                  {city.wilayaCode ? (
+                    <span className="text-white/75 font-normal mr-1.5 tabular-nums">
+                      ({city.wilayaCode})
+                    </span>
+                  ) : null}
+                </span>
+                <span className="text-xs text-white/75 underline underline-offset-4 group-hover:text-white">
+                  تغيير
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onDetectLocation}
+                disabled={locating}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#b8ebe0] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-70"
+              >
+                <LocateFixed className="w-3.5 h-3.5 shrink-0" />
+                <span>{locating ? 'جاري تحديد ولايتك...' : 'تحديد ولايتي تلقائياً'}</span>
+              </button>
+            </div>
+
+            {locationNotice && (
+              <p
+                className={`text-xs ${
+                  locationNotice.startsWith('تم تحديد')
+                    ? 'text-[#b8ebe0]'
+                    : 'text-[#ffd9a8]'
+                }`}
+              >
+                {locationNotice}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs sm:text-sm text-white/85">
+              <span>{todaySchedule.hijriLabel}</span>
+              <span aria-hidden="true" className="text-white/50">·</span>
+              <span>{todaySchedule.gregorianLabel}</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3 text-sm text-white/90 tabular-nums shrink-0">
+            <span>الساعة الآن {cityClockLabel}</span>
+          </div>
+        </div>
+
+        {/* Center/Bottom dominant focal anchor: Next prayer countdown */}
+        <div className="relative z-10 mt-10 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6">
+          <div className="space-y-2">
+            <p className="text-sm text-[#a8e0d2] font-medium">
+              {nextPrayer.isTomorrow ? 'الصلاة القادمة غداً' : 'الصلاة القادمة'}
+            </p>
+            <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
+              <h1 className="font-display text-5xl sm:text-6xl font-bold leading-none tracking-tight text-white">
+                {PRAYER_LABELS[nextPrayer.key]}
+              </h1>
+              <span className="text-2xl sm:text-3xl font-medium text-white/90 tabular-nums">
+                {formatTimeDisplay(nextPrayer.timeHHMM, settings.timeFormat)}
+              </span>
+            </div>
+
+            <div className="pt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-white/90">
+              <span className="text-sm text-white/80">يتبقى على الأذان</span>
+              <span
+                className="text-2xl sm:text-3xl font-semibold tabular-nums tracking-wide text-white"
+                dir="ltr"
+              >
+                {formatCountdown(nextPrayer.remainingSeconds)}
+              </span>
+            </div>
+
+            {/* Subtle progress bar to next prayer */}
+            <div className="w-full max-w-sm pt-2">
+              <div className="h-1.5 w-full rounded-full bg-white/20 overflow-hidden">
+                <div
+                  className="h-full bg-[#62c9b0] rounded-full transition-transform duration-500 origin-right"
+                  style={{ width: `${Math.max(4, nextPrayer.progressPercent)}%` }}
+                />
+              </div>
+            </div>
+
+            {activeIqamah ? (
+              <p className="text-sm font-medium text-[#f5d896] pt-1 tabular-nums">
+                الإقامة لصلاة {PRAYER_LABELS[activeIqamah.key]} بعد{' '}
+                <span dir="ltr">{formatCountdown(activeIqamah.remainingSeconds)}</span>
+                <span aria-hidden="true" className="mx-2 text-white/40">·</span>
+                <span className="text-white/85">
+                  {formatTimeDisplay(activeIqamah.iqamahTimeHHMM, settings.timeFormat)}
+                </span>
+              </p>
+            ) : (
+              settings.prePrayerEnabled &&
+              nextPrayer.key !== 'Sunrise' &&
+              !nextPrayer.isTomorrow &&
+              nextPrayer.remainingSeconds <= settings.prePrayerMinutes * 60 && (
+                <p className="text-sm font-medium text-[#9fe6d6] pt-1 tabular-nums">
+                  اقترب وقت صلاة {PRAYER_LABELS[nextPrayer.key]}
+                </p>
+              )
+            )}
+          </div>
+
+          <div className="flex flex-col items-start lg:items-end gap-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={isPlayingAudio ? onStopAudio : onPreviewAudio}
+                className="min-h-[46px] px-5 py-2.5 rounded-xl bg-white text-[#102923] hover:bg-[#eaf5f1] text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+              >
+                {isPlayingAudio ? <Square className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+                <span>{isPlayingAudio ? 'إيقاف الأذان' : 'تجربة صوت الأذان'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={onOpenQibla}
+                className="min-h-[46px] px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-xs text-white text-sm font-medium inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+              >
+                <Compass className="w-4 h-4" />
+                <span className="tabular-nums">القبلة {Math.round(qiblaDegrees)}°</span>
+              </button>
+            </div>
+            <p className="text-xs text-white/75">
+              الصوت الحالي:{' '}
+              {AUDIO_PRESETS.find((p) => p.id === settings.audioPreset)?.labelAr ??
+                'أذان الشيخ ياسر الدوسري'}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {/* Main 2-column balanced desktop layout */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        {/* Daily Schedule (Primary Column) */}
+        <section className="lg:col-span-7 bg-white dark:bg-[#131a22] rounded-2xl border border-[#e6e4de] dark:border-[#202a34] overflow-hidden">
+          <div className="px-6 py-5 border-b border-[#efede8] dark:border-[#1e2731] flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-lg font-semibold text-[#16221f] dark:text-[#eef2f0]">
+                مواقيت اليوم
+              </h2>
+              <p className="text-xs text-[#64726d] dark:text-[#91a0ac] mt-0.5">
+                {method.shortAr}
+                <span aria-hidden="true" className="mx-1.5">·</span>
+                {todaySchedule.source === 'api' ? 'توقيت مباشر' : 'حساب فلكي محلي'}
+              </p>
+            </div>
+            <p className="text-xs text-[#64726d] dark:text-[#91a0ac]">
+              اضغط على زر التنبيه لتشغيل أو كتم أي صلاة
+            </p>
+          </div>
+
+          <div className="divide-y divide-[#f0eee9] dark:divide-[#1d2732]">
+            {PRAYER_ORDER.map((key) => {
+              const adjustedTime = applyMinuteOffset(
+                todaySchedule.timings[key],
+                settings.offsets[key] || 0
+              );
+              const prayerSec = timeToSeconds(adjustedTime);
+              const isNext = nextPrayer.key === key && !nextPrayer.isTomorrow;
+              const isPassed = !isNext && prayerSec <= citySecondsSinceMidnight;
+              const alertMode: AlertMode = settings.alerts[key] === 'silent' ? 'silent' : 'adhan';
+              const alertLabel = ALERT_MODE_LABEL[alertMode];
+
+              return (
+                <div
+                  key={key}
+                  className={`px-6 py-4 min-h-[68px] flex items-center justify-between gap-4 transition-colors ${
+                    isNext
+                      ? 'bg-[#0f5c4d]/7 dark:bg-[#2ea88e]/10'
+                      : isPassed
+                      ? 'opacity-65'
+                      : 'hover:bg-[#faf9f6] dark:hover:bg-[#172029]'
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2.5">
+                      <span
+                        className={`text-base font-semibold ${
+                          isNext
+                            ? 'text-[#0f5c4d] dark:text-[#5ad4b8]'
+                            : 'text-[#16221f] dark:text-[#eef2f0]'
+                        }`}
+                      >
+                        {PRAYER_LABELS[key]}
+                      </span>
+                      {isNext && (
+                        <span className="text-xs font-medium text-[#0f5c4d] dark:text-[#5ad4b8]">
+                          القادمة
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs text-[#6a7772] dark:text-[#8b9ba7] mt-0.5 tabular-nums">
+                      {PRAYER_SUBTITLES[key]}
+                      {settings.iqamahEnabled && key !== 'Sunrise' && (
+                        <>
+                          <span aria-hidden="true" className="mx-1.5">·</span>
+                          <span>
+                            الإقامة{' '}
+                            {formatTimeDisplay(
+                              applyMinuteOffset(
+                                adjustedTime,
+                                settings.iqamahDelays[key as ObligatoryPrayerKey]
+                              ),
+                              settings.timeFormat
+                            )}
+                          </span>
+                        </>
+                      )}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-4 shrink-0">
+                    <span
+                      className={`text-xl font-semibold tabular-nums ${
+                        isNext
+                          ? 'text-[#0f5c4d] dark:text-[#5ad4b8]'
+                          : 'text-[#16221f] dark:text-[#eef2f0]'
+                      }`}
+                    >
+                      {formatTimeDisplay(adjustedTime, settings.timeFormat)}
+                    </span>
+
+                    <button
+                      type="button"
+                      onClick={() => onCycleAlert(key)}
+                      title={`حالة التنبيه: ${alertLabel}`}
+                      aria-label={`تغيير تنبيه صلاة ${PRAYER_LABELS[key]} (حالياً: ${alertLabel})`}
+                      className={`min-h-[40px] px-3 rounded-xl inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                        alertMode === 'adhan'
+                          ? 'bg-[#0f5c4d]/10 text-[#0f5c4d] dark:bg-[#2ea88e]/15 dark:text-[#66d9be]'
+                          : 'bg-[#f2f1ec] text-[#6d7a75] dark:bg-[#1b242e] dark:text-[#8998a4]'
+                      }`}
+                    >
+                      {alertMode === 'adhan' ? (
+                        <Volume2 className="w-3.5 h-3.5" />
+                      ) : (
+                        <BellOff className="w-3.5 h-3.5" />
+                      )}
+                      <span className="hidden sm:inline">{alertLabel}</span>
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Weekly Schedule (Secondary Column) */}
+        <section className="lg:col-span-5 bg-white dark:bg-[#131a22] rounded-2xl border border-[#e6e4de] dark:border-[#202a34] overflow-hidden">
+          <div className="px-6 py-5 border-b border-[#efede8] dark:border-[#1e2731]">
+            <h2 className="text-lg font-semibold text-[#16221f] dark:text-[#eef2f0]">
+              مواقيت الأسبوع
+            </h2>
+            <p className="text-xs text-[#64726d] dark:text-[#91a0ac] mt-0.5">
+              نظرة سريعة على الأيام السبعة القادمة في {city.nameAr}
+            </p>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-right border-collapse">
+              <thead>
+                <tr className="border-b border-[#efede8] dark:border-[#1e2731] text-xs font-medium text-[#64726d] dark:text-[#8c9ca8]">
+                  <th className="py-3 pr-5 pl-2 font-medium whitespace-nowrap">اليوم</th>
+                  <th className="py-3 px-2 font-medium text-center whitespace-nowrap">الفجر</th>
+                  <th className="py-3 px-2 font-medium text-center whitespace-nowrap">الظهر</th>
+                  <th className="py-3 px-2 font-medium text-center whitespace-nowrap">المغرب</th>
+                  <th className="py-3 pl-5 pr-2 font-medium text-center whitespace-nowrap">العشاء</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#f2f0eb] dark:divide-[#1c2630] text-xs sm:text-sm">
+                {weeklySchedules.map((day, index) => {
+                  const isToday = index === 0;
+                  const shortDay = day.gregorianLabel.split('،')[0] || day.dateKey;
+                  const shortDate = day.dateKey.slice(5).replace('-', '/');
+
+                  return (
+                    <tr
+                      key={day.dateKey}
+                      className={
+                        isToday
+                          ? 'bg-[#0f5c4d]/6 dark:bg-[#2ea88e]/10 font-medium'
+                          : 'hover:bg-[#faf9f6] dark:hover:bg-[#172029]'
+                      }
+                    >
+                      <td className="py-3.5 pr-5 pl-2 whitespace-nowrap">
+                        <div className="text-[#16221f] dark:text-[#eef2f0]">
+                          {isToday ? 'اليوم' : shortDay}
+                        </div>
+                        <div className="text-[11px] text-[#6d7a75] dark:text-[#8a99a5] tabular-nums">
+                          {shortDate}
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-2 text-center tabular-nums text-[#2c3b36] dark:text-[#d5e0dc]">
+                        {applyMinuteOffset(day.timings.Fajr, settings.offsets.Fajr || 0)}
+                      </td>
+                      <td className="py-3.5 px-2 text-center tabular-nums text-[#2c3b36] dark:text-[#d5e0dc]">
+                        {applyMinuteOffset(day.timings.Dhuhr, settings.offsets.Dhuhr || 0)}
+                      </td>
+                      <td className="py-3.5 px-2 text-center tabular-nums text-[#2c3b36] dark:text-[#d5e0dc]">
+                        {applyMinuteOffset(day.timings.Maghrib, settings.offsets.Maghrib || 0)}
+                      </td>
+                      <td className="py-3.5 pl-5 pr-2 text-center tabular-nums text-[#2c3b36] dark:text-[#d5e0dc]">
+                        {applyMinuteOffset(day.timings.Isha, settings.offsets.Isha || 0)}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </div>
+  );
+}

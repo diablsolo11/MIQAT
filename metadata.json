@@ -1,0 +1,6 @@
+{
+  "name": "ميقات — الأذان ومواقيت الصلاة",
+  "description": "تطبيق أنيق ودقيق لمواقيت الصلاة والأذان واتجاه القبلة مع دعم جميع ولايات الجزائر والعالم.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
