@@ -1,4 +1,4 @@
-import { Bell, Moon, Square, Sun, Volume2, X } from 'lucide-react';
+import { Bell, Square, Volume2, X } from 'lucide-react';
 import { CALCULATION_METHODS } from '../data/cities';
 import { AUDIO_PRESETS } from '../lib/adhanAudio';
 import { PRAYER_LABELS, PRAYER_ORDER } from '../lib/prayerCalc';
@@ -26,7 +26,7 @@ interface SettingsModalProps {
   onOpenCityPicker: () => void;
   onPreviewAudio: (presetId?: AudioPresetId) => void;
   onStopAudio: () => void;
-  onTestReminder: (kind: 'pre' | 'iqamah') => void;
+  onTestReminder: (kind: 'pre' | 'dua' | 'iqamah') => void;
   onRequestNotifications: () => void;
 }
 
@@ -98,36 +98,6 @@ export function SettingsModal({
               >
                 تغيير المدينة
               </button>
-            </div>
-
-            <div className="flex items-center justify-between gap-4 py-2 border-b border-[#f0eee9] dark:border-[#1d2732]">
-              <div className="text-sm font-medium">وضع العرض</div>
-              <div className="inline-flex p-1 bg-[#f2f1ec] dark:bg-[#0d1319] rounded-xl">
-                <button
-                  type="button"
-                  onClick={() => onUpdateSettings({ theme: 'light' })}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                    settings.theme === 'light'
-                      ? 'bg-white text-[#16221f] shadow-xs'
-                      : 'text-[#61706b] dark:text-[#8fa0ac]'
-                  }`}
-                >
-                  <Sun className="w-3.5 h-3.5" />
-                  <span>نهاري</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onUpdateSettings({ theme: 'dark' })}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                    settings.theme === 'dark'
-                      ? 'bg-[#1b242e] text-white shadow-xs'
-                      : 'text-[#61706b] dark:text-[#8fa0ac]'
-                  }`}
-                >
-                  <Moon className="w-3.5 h-3.5" />
-                  <span>ليلي</span>
-                </button>
-              </div>
             </div>
 
             <div className="flex items-center justify-between gap-4 py-2">
@@ -274,23 +244,6 @@ export function SettingsModal({
               })}
             </div>
 
-            <div className="flex items-center gap-4 py-1">
-              <Volume2 className="w-4 h-4 text-[#5d6b66] dark:text-[#96a4af] shrink-0" />
-              <input
-                type="range"
-                min={0.1}
-                max={1}
-                step={0.05}
-                value={settings.volume}
-                onChange={(e) => onUpdateSettings({ volume: Number(e.target.value) })}
-                aria-label="مستوى الصوت"
-                className="flex-1 accent-[#0f5c4d] dark:accent-[#36b59a]"
-              />
-              <span className="text-xs tabular-nums text-[#5d6b66] dark:text-[#96a4af] w-10 text-left">
-                {Math.round(settings.volume * 100)}%
-              </span>
-            </div>
-
             <p className="text-xs leading-relaxed text-[#64726d] dark:text-[#91a0ac] pt-2 border-t border-[#f0eee9] dark:border-[#1d2732]">
               عند دخول وقت الصلاة يُفعَّل الاهتزاز تلقائياً مع الأذان؛ لكن متصفحات الويب لا تستطيع قراءة زر الصمت في الهاتف تلقائياً، ولربطه مباشرة بوضع الصمت في الجهاز يلزم تثبيته كتطبيق أصلي على Android أو iOS.
             </p>
@@ -313,10 +266,10 @@ export function SettingsModal({
             </div>
           </section>
 
-          {/* Pre-prayer & Iqamah Reminders */}
+          {/* Pre-prayer, Dua after Adhan & Iqamah Reminders */}
           <section className="space-y-4">
             <h3 className="text-sm font-semibold text-[#16221f] dark:text-[#eef2f0]">
-              تنبيه اقتراب الصلاة والإقامة
+              التنبيهات الصوتية والدعاء والإقامة
             </h3>
 
             {/* Pre-prayer approaching reminder */}
@@ -376,6 +329,42 @@ export function SettingsModal({
                   })}
                 </div>
               )}
+            </div>
+
+            {/* Dua after Adhan */}
+            <div className="space-y-3 pb-4 border-b border-[#f0eee9] dark:border-[#1d2732]">
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <div className="text-sm font-medium">دعاء بعد الأذان</div>
+                  <div className="text-xs text-[#64726d] dark:text-[#91a0ac]">
+                    تسجيل صوتي أصلي «اللهم رب هذه الدعوة التامة...» يشتغل مباشرة بعد انتهاء الأذان
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onTestReminder('dua')}
+                    className="px-3 py-1.5 rounded-xl bg-[#f3f2ed] hover:bg-[#e8e6df] dark:bg-[#1c2630] dark:hover:bg-[#25323f] text-xs font-medium whitespace-nowrap cursor-pointer"
+                  >
+                    تجربة
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateSettings({
+                        duaAfterAdhanEnabled: !settings.duaAfterAdhanEnabled,
+                      })
+                    }
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                      settings.duaAfterAdhanEnabled
+                        ? 'bg-[#0f5c4d] text-white dark:bg-[#22856f]'
+                        : 'bg-[#f3f2ed] text-[#5d6b66] dark:bg-[#1c2630] dark:text-[#91a0ac]'
+                    }`}
+                  >
+                    {settings.duaAfterAdhanEnabled ? 'مفعّل' : 'موقوف'}
+                  </button>
+                </div>
+              </div>
             </div>
 
             {/* Iqamah reminder */}

@@ -8,8 +8,6 @@ export type TimeFormat = '24h' | '12h';
 
 export type AsrSchool = 0 | 1; // 0 = Shafi/Maliki/Hanbali (Standard), 1 = Hanafi
 
-export type ThemeMode = 'light' | 'dark';
-
 export type AudioPresetId =
   | 'dosari'
   | 'surayhi'
@@ -54,12 +52,11 @@ export interface AppSettings {
   methodId: number;
   asrSchool: AsrSchool;
   timeFormat: TimeFormat;
-  theme: ThemeMode;
   audioPreset: AudioPresetId;
-  volume: number; // 0 to 1
   notificationsEnabled: boolean;
   prePrayerEnabled: boolean;
   prePrayerMinutes: number;
+  duaAfterAdhanEnabled: boolean;
   iqamahEnabled: boolean;
   iqamahDelays: Record<ObligatoryPrayerKey, number>;
   alerts: Record<PrayerKey, AlertMode>;

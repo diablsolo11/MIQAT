@@ -52,12 +52,11 @@ const DEFAULT_SETTINGS: AppSettings = {
   methodId: 19, // وزارة الشؤون الدينية والأوقاف - الجزائر
   asrSchool: 0,
   timeFormat: '24h',
-  theme: 'light',
   audioPreset: 'dosari',
-  volume: 0.85,
   notificationsEnabled: false,
   prePrayerEnabled: true,
   prePrayerMinutes: 15,
+  duaAfterAdhanEnabled: true,
   iqamahEnabled: true,
   iqamahDelays: {
     Fajr: 20,
@@ -130,15 +129,23 @@ export default function App() {
   const triggeredEventsRef = useRef<Set<string>>(new Set());
   const autoLocatedRef = useRef(false);
 
-  // Sync .dark class on <html>
+  // Follow system/phone light or dark appearance automatically
   useEffect(() => {
     const root = document.documentElement;
-    if (settings.theme === 'dark') {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
+    if (!window.matchMedia) return;
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const applyTheme = (isDark: boolean) => {
+      root.classList.toggle('dark', isDark);
+    };
+    applyTheme(media.matches);
+    const onChange = (event: MediaQueryListEvent) => applyTheme(event.matches);
+    if (typeof media.addEventListener === 'function') {
+      media.addEventListener('change', onChange);
+      return () => media.removeEventListener('change', onChange);
     }
-  }, [settings.theme]);
+    media.addListener(onChange);
+    return () => media.removeListener(onChange);
+  }, []);
 
   // Persist settings
   useEffect(() => {
@@ -359,7 +366,7 @@ export default function App() {
       setActiveAdhanBanner(`جاري تشغيل: ${preset.labelAr}`);
       void playAdhanAudio(
         preset.id,
-        settings.volume,
+        1,
         () => {
           setIsPlayingAudio(false);
           setActiveAdhanBanner(null);
@@ -370,7 +377,7 @@ export default function App() {
         }
       );
     },
-    [settings.audioPreset, settings.volume]
+    [settings.audioPreset]
   );
 
   // Trigger pre-prayer reminder (default 15 min before), Adhan, and Iqamah reminders automatically
@@ -408,7 +415,7 @@ export default function App() {
         const label = `اقترب موعد صلاة ${PRAYER_LABELS[key]} (بعد ${settings.prePrayerMinutes} دقيقة)`;
         triggerVibration();
         setIsPlayingAudio(true);
-        void playReminderSignal('pre', settings.volume, () => {
+        void playReminderSignal('pre', 1, () => {
           setIsPlayingAudio(false);
           setActiveAdhanBanner(null);
         });
@@ -437,15 +444,24 @@ export default function App() {
 
       void playAdhanAudio(
         settings.audioPreset,
-        settings.volume,
+        1,
         () => {
-          setIsPlayingAudio(false);
-          setActiveAdhanBanner(null);
+          if (settings.duaAfterAdhanEnabled) {
+            setActiveAdhanBanner('دعاء بعد الأذان · اللهم رب هذه الدعوة التامة...');
+            void playReminderSignal('dua', 1, () => {
+              setIsPlayingAudio(false);
+              setActiveAdhanBanner(null);
+            });
+          } else {
+            setIsPlayingAudio(false);
+            setActiveAdhanBanner(null);
+          }
         },
         () => {
           setIsPlayingAudio(false);
           setAudioNotice('اضغط على أي أذان في الإعدادات للسماح للمتصفح بتشغيل الصوت.');
-        }
+        },
+        key === 'Fajr'
       );
 
       sendBrowserNotification(
@@ -471,7 +487,7 @@ export default function App() {
         const label = `حان الآن وقت إقامة صلاة ${PRAYER_LABELS[key]}`;
         triggerVibration();
         setIsPlayingAudio(true);
-        void playReminderSignal('iqamah', settings.volume, () => {
+        void playReminderSignal('iqamah', 1, () => {
           setIsPlayingAudio(false);
           setActiveAdhanBanner(null);
         });
@@ -491,10 +507,10 @@ export default function App() {
     adjustedTodayTimings,
     settings.alerts,
     settings.audioPreset,
-    settings.volume,
     settings.notificationsEnabled,
     settings.prePrayerEnabled,
     settings.prePrayerMinutes,
+    settings.duaAfterAdhanEnabled,
     settings.iqamahEnabled,
     settings.iqamahDelays,
     settings.timeFormat,
@@ -520,11 +536,11 @@ export default function App() {
     }));
   };
 
-  const handleTestReminder = (kind: 'pre' | 'iqamah') => {
+  const handleTestReminder = (kind: 'pre' | 'dua' | 'iqamah') => {
     const sampleKey: ObligatoryPrayerKey =
       nextPrayer.key === 'Sunrise' ? 'Dhuhr' : nextPrayer.key;
     setIsPlayingAudio(true);
-    void playReminderSignal(kind, settings.volume, () => {
+    void playReminderSignal(kind, 1, () => {
       setIsPlayingAudio(false);
       setActiveAdhanBanner(null);
     });
@@ -532,7 +548,9 @@ export default function App() {
     setActiveAdhanBanner(
       kind === 'pre'
         ? `اقترب موعد صلاة ${PRAYER_LABELS[sampleKey]} (صوت أصلي)`
-        : `إقامة الصلاة من المسجد الحرام · الشيخ فاروق حضراوي`
+        : kind === 'dua'
+        ? 'دعاء بعد الأذان · اللهم رب هذه الدعوة التامة...'
+        : 'إقامة الصلاة من المسجد الحرام · الشيخ فاروق حضراوي'
     );
     setAudioNotice(null);
   };
@@ -572,10 +590,10 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#f6f6f2] dark:bg-[#0b1116] text-[#16221f] dark:text-[#eef2f0] transition-colors">
+    <div className="min-h-[100dvh] flex flex-col bg-[#f6f6f2] dark:bg-[#0b1116] text-[#16221f] dark:text-[#eef2f0] transition-colors">
       {/* Top Bar Contract: 3 zones — wordmark, single-line nav links, 1 primary action */}
-      <header className="sticky top-0 z-30 h-14 sm:h-16 bg-[#f6f6f2]/90 dark:bg-[#0b1116]/90 backdrop-blur-md border-b border-[#e8e6df] dark:border-[#1c252f]">
-        <div className="max-w-6xl mx-auto h-full px-4 sm:px-6 flex items-center justify-between gap-8">
+      <header className="sticky top-0 z-30 pt-safe bg-[#f6f6f2]/90 dark:bg-[#0b1116]/90 backdrop-blur-md border-b border-[#e8e6df] dark:border-[#1c252f]">
+        <div className="max-w-6xl mx-auto h-14 sm:h-16 px-4 sm:px-6 flex items-center justify-between gap-8">
           {/* Zone 1: Single text wordmark */}
           <button
             type="button"
@@ -654,7 +672,7 @@ export default function App() {
       )}
 
       {/* Main Content */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-24 lg:pb-12">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-5 sm:pt-8 pb-nav-safe lg:pb-12">
         {activeTab === 'times' && (
           <PrayerTimesView
             city={city}
@@ -694,7 +712,7 @@ export default function App() {
 
       {/* Mobile Bottom Tab Bar (Thumb Zone) */}
       <nav
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 h-16 pb-safe bg-white/95 dark:bg-[#111820]/95 backdrop-blur-md border-t border-[#e6e4de] dark:border-[#1f2933] grid grid-cols-2"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 pt-1.5 pb-safe bg-white/95 dark:bg-[#111820]/95 backdrop-blur-md border-t border-[#e6e4de] dark:border-[#1f2933] grid grid-cols-2"
         aria-label="شريط التنقل السفلي"
       >
         {NAV_ITEMS.map((item) => {
@@ -705,7 +723,7 @@ export default function App() {
               key={item.id}
               type="button"
               onClick={() => setActiveTab(item.id)}
-              className={`flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+              className={`h-12 flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
                 active
                   ? 'text-[#0f5c4d] dark:text-[#58d2b6]'
                   : 'text-[#66746f] dark:text-[#8fa0ac]'
