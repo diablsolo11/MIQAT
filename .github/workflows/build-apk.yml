@@ -36,10 +36,11 @@ jobs:
           npx cap init "Miqat" "com.miqat.prayer" --web-dir dist
           npx cap add android
 
-      - name: Configure Arabic name, safe-area insets and permissions
+      - name: Configure Arabic name, safe-area insets, ringer bridge and permissions
         run: |
           python3 - <<'EOF'
           from pathlib import Path
+          import textwrap
 
           strings_path = Path("android/app/src/main/res/values/strings.xml")
           s = strings_path.read_text(encoding="utf-8")
@@ -59,11 +60,21 @@ jobs:
               manifest_path.write_text(m, encoding="utf-8")
 
           main_activity = Path("android/app/src/main/java/com/miqat/prayer/MainActivity.java")
-          main_activity.write_text('''package com.miqat.prayer;
+          java_code = textwrap.dedent("""\
+          package com.miqat.prayer;
 
+          import android.content.Context;
+          import android.content.res.Configuration;
           import android.graphics.Color;
+          import android.media.AudioManager;
+          import android.os.Build;
           import android.os.Bundle;
+          import android.os.VibrationAttributes;
+          import android.os.VibrationEffect;
+          import android.os.Vibrator;
+          import android.os.VibratorManager;
           import android.view.View;
+          import android.webkit.JavascriptInterface;
           import androidx.core.graphics.Insets;
           import androidx.core.view.ViewCompat;
           import androidx.core.view.WindowCompat;
@@ -72,20 +83,75 @@ jobs:
           import com.getcapacitor.BridgeActivity;
 
           public class MainActivity extends BridgeActivity {
+              private static final long[] THREE_PULSES = new long[]{0, 320, 180, 320, 180, 320};
+
+              private void applySystemBarTheme() {
+                  int nightMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+                  boolean isDark = nightMode == Configuration.UI_MODE_NIGHT_YES;
+                  int bgColor = Color.parseColor(isDark ? "#0b1116" : "#f6f6f2");
+                  int navColor = Color.parseColor(isDark ? "#111820" : "#ffffff");
+                  getWindow().setStatusBarColor(bgColor);
+                  getWindow().setNavigationBarColor(navColor);
+                  WindowInsetsControllerCompat controller =
+                      WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+                  if (controller != null) {
+                      controller.setAppearanceLightStatusBars(!isDark);
+                      controller.setAppearanceLightNavigationBars(!isDark);
+                  }
+                  View root = findViewById(android.R.id.content);
+                  if (root != null) {
+                      root.setBackgroundColor(bgColor);
+                  }
+              }
+
+              private class MiqatNativeInterface {
+                  @JavascriptInterface
+                  public String getRingerMode() {
+                      try {
+                          AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                          if (am == null) return "normal";
+                          int mode = am.getRingerMode();
+                          if (mode == AudioManager.RINGER_MODE_SILENT) return "silent";
+                          if (mode == AudioManager.RINGER_MODE_VIBRATE) return "vibrate";
+                          return "normal";
+                      } catch (Exception e) {
+                          return "normal";
+                      }
+                  }
+
+                  @JavascriptInterface
+                  public void vibrateThreeTimes() {
+                      try {
+                          Vibrator vibrator;
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                              VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                              vibrator = vm != null ? vm.getDefaultVibrator() : null;
+                          } else {
+                              vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
+                          }
+                          if (vibrator == null || !vibrator.hasVibrator()) return;
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                              VibrationEffect effect = VibrationEffect.createWaveform(THREE_PULSES, -1);
+                              VibrationAttributes attrs = new VibrationAttributes.Builder()
+                                  .setUsage(VibrationAttributes.USAGE_NOTIFICATION)
+                                  .build();
+                              vibrator.vibrate(effect, attrs);
+                          } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                              vibrator.vibrate(VibrationEffect.createWaveform(THREE_PULSES, -1));
+                          } else {
+                              vibrator.vibrate(THREE_PULSES, -1);
+                          }
+                      } catch (Exception ignored) {
+                      }
+                  }
+              }
+
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
                   WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
-                  getWindow().setStatusBarColor(Color.parseColor("#f6f6f2"));
-                  getWindow().setNavigationBarColor(Color.parseColor("#ffffff"));
-                  WindowInsetsControllerCompat controller =
-                      WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
-                  if (controller != null) {
-                      controller.setAppearanceLightStatusBars(true);
-                      controller.setAppearanceLightNavigationBars(true);
-                  }
+                  applySystemBarTheme();
                   View root = findViewById(android.R.id.content);
-                  root.setBackgroundColor(Color.parseColor("#f6f6f2"));
                   ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
                       Insets bars = insets.getInsets(
                           WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout()
@@ -93,9 +159,19 @@ jobs:
                       v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
                       return WindowInsetsCompat.CONSUMED;
                   });
+                  if (getBridge() != null && getBridge().getWebView() != null) {
+                      getBridge().getWebView().addJavascriptInterface(new MiqatNativeInterface(), "MiqatNative");
+                  }
+              }
+
+              @Override
+              public void onConfigurationChanged(Configuration newConfig) {
+                  super.onConfigurationChanged(newConfig);
+                  applySystemBarTheme();
               }
           }
-          '''.replace("          ", ""), encoding="utf-8")
+          """)
+          main_activity.write_text(java_code, encoding="utf-8")
           EOF
 
       - name: Sync and build APK

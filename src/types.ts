@@ -53,7 +53,6 @@ export interface AppSettings {
   asrSchool: AsrSchool;
   timeFormat: TimeFormat;
   audioPreset: AudioPresetId;
-  notificationsEnabled: boolean;
   prePrayerEnabled: boolean;
   prePrayerMinutes: number;
   duaAfterAdhanEnabled: boolean;

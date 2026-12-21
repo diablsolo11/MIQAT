@@ -16,6 +16,7 @@ import {
   playReminderSignal,
   stopAdhanPlayback,
 } from './lib/adhanAudio';
+import { getPhoneRingerMode, vibrateThreeTimes } from './lib/deviceBridge';
 import {
   getCurrentCoords,
   getGeoErrorMessageAr,
@@ -53,7 +54,6 @@ const DEFAULT_SETTINGS: AppSettings = {
   asrSchool: 0,
   timeFormat: '24h',
   audioPreset: 'dosari',
-  notificationsEnabled: false,
   prePrayerEnabled: true,
   prePrayerMinutes: 15,
   duaAfterAdhanEnabled: true,
@@ -121,13 +121,13 @@ export default function App() {
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [audioNotice, setAudioNotice] = useState<string | null>(null);
   const [activeAdhanBanner, setActiveAdhanBanner] = useState<string | null>(null);
-  const [notificationStatus, setNotificationStatus] = useState<string | null>(null);
 
   const [locating, setLocating] = useState(false);
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
 
   const triggeredEventsRef = useRef<Set<string>>(new Set());
   const autoLocatedRef = useRef(false);
+  const silentBannerTimerRef = useRef<number | null>(null);
 
   // Follow system/phone light or dark appearance automatically
   useEffect(() => {
@@ -340,21 +340,37 @@ export default function App() {
     settings.timeFormat
   );
 
+  const clearSilentBannerTimer = useCallback(() => {
+    if (silentBannerTimerRef.current !== null) {
+      window.clearTimeout(silentBannerTimerRef.current);
+      silentBannerTimerRef.current = null;
+    }
+  }, []);
+
+  const showTransientBanner = useCallback(
+    (message: string) => {
+      clearSilentBannerTimer();
+      setActiveAdhanBanner(message);
+      silentBannerTimerRef.current = window.setTimeout(() => {
+        setActiveAdhanBanner(null);
+        silentBannerTimerRef.current = null;
+      }, 6500);
+    },
+    [clearSilentBannerTimer]
+  );
+
+  useEffect(() => () => clearSilentBannerTimer(), [clearSilentBannerTimer]);
+
   const handleStopAudio = useCallback(() => {
+    clearSilentBannerTimer();
     stopAdhanPlayback();
     setIsPlayingAudio(false);
     setActiveAdhanBanner(null);
     setAudioNotice(null);
-  }, []);
+  }, [clearSilentBannerTimer]);
 
   const triggerVibration = useCallback((): void => {
-    if ('vibrate' in navigator) {
-      try {
-        navigator.vibrate([250, 120, 250, 120, 400]);
-      } catch {
-        // ignore
-      }
-    }
+    vibrateThreeTimes();
   }, []);
 
   const handlePreviewAudio = useCallback(
@@ -385,23 +401,13 @@ export default function App() {
     const currentHHMM = `${String(cityNowParts.hour).padStart(2, '0')}:${String(cityNowParts.minute).padStart(2, '0')}`;
     if (cityNowParts.second > 3) return;
 
-    const sendBrowserNotification = (title: string, body: string) => {
-      if (
-        settings.notificationsEnabled &&
-        'Notification' in window &&
-        Notification.permission === 'granted'
-      ) {
-        try {
-          new Notification(title, { body });
-        } catch {
-          // ignore
-        }
-      }
+    const obligatoryPrayers: ObligatoryPrayerKey[] = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
+    const isSilentOrVibrate = () => {
+      const mode = getPhoneRingerMode();
+      return mode === 'silent' || mode === 'vibrate';
     };
 
-    const obligatoryPrayers: ObligatoryPrayerKey[] = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
-
-    // 1. Pre-prayer approaching reminder (with sound, default 15 minutes before)
+    // 1. Pre-prayer approaching reminder (default 15 minutes before)
     if (settings.prePrayerEnabled && settings.prePrayerMinutes > 0) {
       obligatoryPrayers.forEach((key) => {
         if (settings.alerts[key] === 'silent') return;
@@ -414,17 +420,21 @@ export default function App() {
 
         const label = `اقترب موعد صلاة ${PRAYER_LABELS[key]} (بعد ${settings.prePrayerMinutes} دقيقة)`;
         triggerVibration();
+        setAudioNotice(null);
+
+        if (isSilentOrVibrate()) {
+          setIsPlayingAudio(false);
+          showTransientBanner(`${label} · اهتزاز فقط`);
+          return;
+        }
+
+        clearSilentBannerTimer();
         setIsPlayingAudio(true);
+        setActiveAdhanBanner(label);
         void playReminderSignal('pre', 1, () => {
           setIsPlayingAudio(false);
           setActiveAdhanBanner(null);
         });
-        setActiveAdhanBanner(label);
-        setAudioNotice(null);
-        sendBrowserNotification(
-          label,
-          `${city.nameAr} · الأذان على الساعة ${formatTimeDisplay(adjustedTodayTimings[key], settings.timeFormat)}`
-        );
       });
     }
 
@@ -439,6 +449,17 @@ export default function App() {
 
       const label = `حان الآن وقت صلاة ${PRAYER_LABELS[key]}`;
       triggerVibration();
+      setAudioNotice(null);
+
+      // Silent / Vibrate phone mode: 3 vibrations only, no Adhan audio
+      if (isSilentOrVibrate()) {
+        setIsPlayingAudio(false);
+        showTransientBanner(`${label} · اهتزاز فقط`);
+        return;
+      }
+
+      // Normal phone mode: 3 vibrations + full Adhan audio (+ optional Dua after Adhan)
+      clearSilentBannerTimer();
       setActiveAdhanBanner(label);
       setIsPlayingAudio(true);
 
@@ -459,14 +480,9 @@ export default function App() {
         },
         () => {
           setIsPlayingAudio(false);
-          setAudioNotice('اضغط على أي أذان في الإعدادات للسماح للمتصفح بتشغيل الصوت.');
+          setAudioNotice('اضغط على أي أذان في الإعدادات للسماح بتشغيل الصوت.');
         },
         key === 'Fajr'
-      );
-
-      sendBrowserNotification(
-        label,
-        `${city.nameAr} · ${formatTimeDisplay(currentHHMM, settings.timeFormat)}`
       );
     });
 
@@ -486,17 +502,21 @@ export default function App() {
 
         const label = `حان الآن وقت إقامة صلاة ${PRAYER_LABELS[key]}`;
         triggerVibration();
+        setAudioNotice(null);
+
+        if (isSilentOrVibrate()) {
+          setIsPlayingAudio(false);
+          showTransientBanner(`${label} · اهتزاز فقط`);
+          return;
+        }
+
+        clearSilentBannerTimer();
         setIsPlayingAudio(true);
+        setActiveAdhanBanner(label);
         void playReminderSignal('iqamah', 1, () => {
           setIsPlayingAudio(false);
           setActiveAdhanBanner(null);
         });
-        setActiveAdhanBanner(label);
-        setAudioNotice(null);
-        sendBrowserNotification(
-          label,
-          `${city.nameAr} · ${formatTimeDisplay(currentHHMM, settings.timeFormat)}`
-        );
       });
     }
   }, [
@@ -507,14 +527,13 @@ export default function App() {
     adjustedTodayTimings,
     settings.alerts,
     settings.audioPreset,
-    settings.notificationsEnabled,
     settings.prePrayerEnabled,
     settings.prePrayerMinutes,
     settings.duaAfterAdhanEnabled,
     settings.iqamahEnabled,
     settings.iqamahDelays,
-    settings.timeFormat,
-    city.nameAr,
+    clearSilentBannerTimer,
+    showTransientBanner,
     triggerVibration,
   ]);
 
@@ -563,30 +582,6 @@ export default function App() {
         [key]: prev.alerts[key] === 'silent' ? 'adhan' : 'silent',
       },
     }));
-  };
-
-  const handleRequestNotifications = async () => {
-    if (!('Notification' in window)) {
-      setNotificationStatus('المتصفح الحالي لا يدعم إشعارات سطح المكتب.');
-      return;
-    }
-    if (settings.notificationsEnabled) {
-      setSettings((prev) => ({ ...prev, notificationsEnabled: false }));
-      setNotificationStatus('تم إيقاف إشعارات المتصفح.');
-      return;
-    }
-    try {
-      const perm = await Notification.requestPermission();
-      if (perm === 'granted') {
-        setSettings((prev) => ({ ...prev, notificationsEnabled: true }));
-        setNotificationStatus('تم تفعيل الإشعارات بنجاح.');
-      } else {
-        setSettings((prev) => ({ ...prev, notificationsEnabled: false }));
-        setNotificationStatus('تم رفض إذن الإشعارات من المتصفح.');
-      }
-    } catch {
-      setNotificationStatus('تعذّر طلب إذن الإشعارات حالياً.');
-    }
   };
 
   return (
@@ -749,16 +744,15 @@ export default function App() {
         settings={settings}
         city={city}
         isPlayingAudio={isPlayingAudio}
-        notificationStatus={notificationStatus}
         onClose={() => setSettingsOpen(false)}
         onUpdateSettings={handleUpdateSettings}
         onUpdateOffset={handleUpdateOffset}
         onUpdateIqamahDelay={handleUpdateIqamahDelay}
+        onCycleAlert={handleCycleAlert}
         onOpenCityPicker={() => setCityPickerOpen(true)}
         onPreviewAudio={handlePreviewAudio}
         onStopAudio={handleStopAudio}
         onTestReminder={handleTestReminder}
-        onRequestNotifications={handleRequestNotifications}
       />
     </div>
   );
