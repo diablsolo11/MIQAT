@@ -3,8 +3,6 @@ import {
   Compass,
   LocateFixed,
   MapPin,
-  Play,
-  Square,
   Volume2,
 } from 'lucide-react';
 import { CALCULATION_METHODS } from '../data/cities';
@@ -47,7 +45,6 @@ interface PrayerTimesViewProps {
   citySecondsSinceMidnight: number;
   cityClockLabel: string;
   isNight: boolean;
-  isPlayingAudio: boolean;
   qiblaDegrees: number;
   locating: boolean;
   locationNotice: string | null;
@@ -55,8 +52,6 @@ interface PrayerTimesViewProps {
   onDetectLocation: () => void;
   onOpenQibla: () => void;
   onCycleAlert: (key: PrayerKey) => void;
-  onPreviewAudio: () => void;
-  onStopAudio: () => void;
 }
 
 const ALERT_MODE_LABEL: Record<AlertMode, string> = {
@@ -74,7 +69,6 @@ export function PrayerTimesView({
   citySecondsSinceMidnight,
   cityClockLabel,
   isNight,
-  isPlayingAudio,
   qiblaDegrees,
   locating,
   locationNotice,
@@ -82,8 +76,6 @@ export function PrayerTimesView({
   onDetectLocation,
   onOpenQibla,
   onCycleAlert,
-  onPreviewAudio,
-  onStopAudio,
 }: PrayerTimesViewProps) {
   const method =
     CALCULATION_METHODS.find((m) => m.id === settings.methodId) ?? CALCULATION_METHODS[0];
@@ -222,16 +214,8 @@ export function PrayerTimesView({
             <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                onClick={isPlayingAudio ? onStopAudio : onPreviewAudio}
-                className="min-h-[46px] px-5 py-2.5 rounded-xl bg-white text-[#102923] hover:bg-[#eaf5f1] text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
-              >
-                {isPlayingAudio ? <Square className="w-4 h-4" /> : <Play className="w-4 h-4" />}
-                <span>{isPlayingAudio ? 'إيقاف الأذان' : 'تجربة صوت الأذان'}</span>
-              </button>
-              <button
-                type="button"
                 onClick={onOpenQibla}
-                className="min-h-[46px] px-4 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 backdrop-blur-xs text-white text-sm font-medium inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+                className="min-h-[46px] px-5 py-2.5 rounded-xl bg-white text-[#102923] hover:bg-[#eaf5f1] text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
               >
                 <Compass className="w-4 h-4" />
                 <span className="tabular-nums">القبلة {Math.round(qiblaDegrees)}°</span>

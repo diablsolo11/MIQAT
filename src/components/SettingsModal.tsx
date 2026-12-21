@@ -1,4 +1,4 @@
-import { Bell, Moon, Play, Square, Sun, Volume2, X } from 'lucide-react';
+import { Bell, Moon, Square, Sun, Volume2, X } from 'lucide-react';
 import { CALCULATION_METHODS } from '../data/cities';
 import { AUDIO_PRESETS } from '../lib/adhanAudio';
 import { PRAYER_LABELS, PRAYER_ORDER } from '../lib/prayerCalc';
@@ -24,7 +24,7 @@ interface SettingsModalProps {
   onUpdateOffset: (key: PrayerKey, value: number) => void;
   onUpdateIqamahDelay: (key: ObligatoryPrayerKey, value: number) => void;
   onOpenCityPicker: () => void;
-  onPreviewAudio: () => void;
+  onPreviewAudio: (presetId?: AudioPresetId) => void;
   onStopAudio: () => void;
   onTestReminder: (kind: 'pre' | 'iqamah') => void;
   onRequestNotifications: () => void;
@@ -219,42 +219,56 @@ export function SettingsModal({
 
           {/* Adhan Audio & Notifications */}
           <section className="space-y-4">
-            <div className="flex items-center justify-between gap-4">
+            <div>
               <h3 className="text-sm font-semibold text-[#16221f] dark:text-[#eef2f0]">
                 صوت الأذان والتنبيهات
               </h3>
-              <button
-                type="button"
-                onClick={isPlayingAudio ? onStopAudio : onPreviewAudio}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#0f5c4d] hover:bg-[#0c4b3f] dark:bg-[#22856f] dark:hover:bg-[#1d7360] text-white text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
-              >
-                {isPlayingAudio ? <Square className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                <span>{isPlayingAudio ? 'إيقاف الصوت' : 'استماع وتجربة'}</span>
-              </button>
+              <p className="text-xs text-[#64726d] dark:text-[#91a0ac] mt-0.5">
+                اضغط على أي أذان لاختياره وتشغيله مباشرة
+              </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {AUDIO_PRESETS.map((preset) => {
                 const active = settings.audioPreset === preset.id;
+                const playingThis = active && isPlayingAudio;
                 return (
                   <button
                     key={preset.id}
                     type="button"
-                    onClick={() =>
-                      onUpdateSettings({ audioPreset: preset.id as AudioPresetId })
-                    }
-                    className={`text-right px-4 py-3 rounded-xl border transition-colors cursor-pointer ${
+                    onClick={() => {
+                      if (playingThis) {
+                        onStopAudio();
+                        return;
+                      }
+                      onUpdateSettings({ audioPreset: preset.id as AudioPresetId });
+                      onPreviewAudio(preset.id as AudioPresetId);
+                    }}
+                    className={`flex items-center justify-between gap-3 text-right px-4 py-3 rounded-xl border transition-colors cursor-pointer ${
                       active
                         ? 'border-[#0f5c4d] dark:border-[#36b59a] bg-[#0f5c4d]/8 dark:bg-[#2ea88e]/12'
                         : 'border-[#e8e6df] dark:border-[#222c37] hover:bg-[#f6f5f1] dark:hover:bg-[#18212b]'
                     }`}
                   >
-                    <div className="text-xs font-semibold text-[#16221f] dark:text-[#eef2f0]">
-                      {preset.labelAr}
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[#16221f] dark:text-[#eef2f0]">
+                        {preset.labelAr}
+                      </div>
+                      <div className="text-[11px] text-[#66746f] dark:text-[#8ea0ac] mt-0.5">
+                        {preset.subtitleAr}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-[#66746f] dark:text-[#8ea0ac] mt-0.5">
-                      {preset.subtitleAr}
-                    </div>
+                    {playingThis ? (
+                      <Square className="w-3.5 h-3.5 shrink-0 text-[#0f5c4d] dark:text-[#5ad4b8]" />
+                    ) : (
+                      <Volume2
+                        className={`w-4 h-4 shrink-0 ${
+                          active
+                            ? 'text-[#0f5c4d] dark:text-[#5ad4b8]'
+                            : 'text-[#8b9893] dark:text-[#6e7e8a]'
+                        }`}
+                      />
+                    )}
                   </button>
                 );
               })}

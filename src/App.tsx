@@ -37,6 +37,7 @@ import {
 } from './lib/prayerCalc';
 import type {
   AppSettings,
+  AudioPresetId,
   CityLocation,
   ObligatoryPrayerKey,
   PrayerKey,
@@ -349,24 +350,28 @@ export default function App() {
     }
   }, []);
 
-  const handlePreviewAudio = useCallback(() => {
-    const preset = AUDIO_PRESETS.find((p) => p.id === settings.audioPreset) ?? AUDIO_PRESETS[0];
-    setAudioNotice(null);
-    setIsPlayingAudio(true);
-    setActiveAdhanBanner(`جاري تشغيل: ${preset.labelAr}`);
-    void playAdhanAudio(
-      preset.id,
-      settings.volume,
-      () => {
-        setIsPlayingAudio(false);
-        setActiveAdhanBanner(null);
-      },
-      () => {
-        setIsPlayingAudio(false);
-        setAudioNotice('تعذّر تشغيل ملف الأذان. تأكد من رفع الصوت وإعادة المحاولة.');
-      }
-    );
-  }, [settings.audioPreset, settings.volume]);
+  const handlePreviewAudio = useCallback(
+    (presetId?: AudioPresetId) => {
+      const targetId = presetId ?? settings.audioPreset;
+      const preset = AUDIO_PRESETS.find((p) => p.id === targetId) ?? AUDIO_PRESETS[0];
+      setAudioNotice(null);
+      setIsPlayingAudio(true);
+      setActiveAdhanBanner(`جاري تشغيل: ${preset.labelAr}`);
+      void playAdhanAudio(
+        preset.id,
+        settings.volume,
+        () => {
+          setIsPlayingAudio(false);
+          setActiveAdhanBanner(null);
+        },
+        () => {
+          setIsPlayingAudio(false);
+          setAudioNotice('تعذّر تشغيل ملف الأذان. تأكد من رفع الصوت وإعادة المحاولة.');
+        }
+      );
+    },
+    [settings.audioPreset, settings.volume]
+  );
 
   // Trigger pre-prayer reminder (default 15 min before), Adhan, and Iqamah reminders automatically
   useEffect(() => {
@@ -403,7 +408,10 @@ export default function App() {
         const label = `اقترب موعد صلاة ${PRAYER_LABELS[key]} (بعد ${settings.prePrayerMinutes} دقيقة)`;
         triggerVibration();
         setIsPlayingAudio(true);
-        void playReminderSignal('pre', settings.volume, () => setIsPlayingAudio(false));
+        void playReminderSignal('pre', settings.volume, () => {
+          setIsPlayingAudio(false);
+          setActiveAdhanBanner(null);
+        });
         setActiveAdhanBanner(label);
         setAudioNotice(null);
         sendBrowserNotification(
@@ -430,10 +438,13 @@ export default function App() {
       void playAdhanAudio(
         settings.audioPreset,
         settings.volume,
-        () => setIsPlayingAudio(false),
         () => {
           setIsPlayingAudio(false);
-          setAudioNotice('اضغط على زر تجربة صوت الأذان للسماح للمتصفح بتشغيل الصوت.');
+          setActiveAdhanBanner(null);
+        },
+        () => {
+          setIsPlayingAudio(false);
+          setAudioNotice('اضغط على أي أذان في الإعدادات للسماح للمتصفح بتشغيل الصوت.');
         }
       );
 
@@ -460,7 +471,10 @@ export default function App() {
         const label = `حان الآن وقت إقامة صلاة ${PRAYER_LABELS[key]}`;
         triggerVibration();
         setIsPlayingAudio(true);
-        void playReminderSignal('iqamah', settings.volume, () => setIsPlayingAudio(false));
+        void playReminderSignal('iqamah', settings.volume, () => {
+          setIsPlayingAudio(false);
+          setActiveAdhanBanner(null);
+        });
         setActiveAdhanBanner(label);
         setAudioNotice(null);
         sendBrowserNotification(
@@ -652,7 +666,6 @@ export default function App() {
             citySecondsSinceMidnight={cityNowParts.secondsSinceMidnight}
             cityClockLabel={cityClockLabel}
             isNight={nightModeVisual}
-            isPlayingAudio={isPlayingAudio}
             qiblaDegrees={qiblaDegrees}
             locating={locating}
             locationNotice={locationNotice}
@@ -660,8 +673,6 @@ export default function App() {
             onDetectLocation={() => void handleDetectLocation(false)}
             onOpenQibla={() => setActiveTab('qibla')}
             onCycleAlert={handleCycleAlert}
-            onPreviewAudio={handlePreviewAudio}
-            onStopAudio={handleStopAudio}
           />
         )}
 
