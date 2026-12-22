@@ -1,4 +1,4 @@
-import type { AudioPresetId } from '../types';
+import type { AudioPresetId, DuaPresetId, ObligatoryPrayerKey } from '../types';
 
 export interface AudioPreset {
   id: AudioPresetId;
@@ -112,18 +112,57 @@ export async function playAdhanAudio(
   }
 }
 
-/** Play genuine human-recorded audio for pre-prayer, Dua after Adhan, or Makkah Iqamah alerts. */
+export interface DuaPreset {
+  id: DuaPresetId;
+  labelAr: string;
+  subtitleAr: string;
+  url: string;
+}
+
+export const DUA_PRESETS: DuaPreset[] = [
+  {
+    id: 'classic',
+    labelAr: 'الدعاء الافتراضي',
+    subtitleAr: 'صوت هادئ وواضح · يعمل دون إنترنت',
+    url: '/audio/dua_after_adhan.mp3',
+  },
+  {
+    id: 'afasy',
+    labelAr: 'الشيخ مشاري راشد العفاسي',
+    subtitleAr: 'مختصر وصافٍ · يعمل دون إنترنت',
+    url: '/audio/dua_afasy.mp3',
+  },
+  {
+    id: 'shaarawy',
+    labelAr: 'الشيخ محمد متولي الشعراوي',
+    subtitleAr: 'الدعاء الكامل الخاشع · يعمل دون إنترنت',
+    url: '/audio/dua_shaarawy.mp3',
+  },
+];
+
+const PRE_PRAYER_AUDIO: Record<ObligatoryPrayerKey, string> = {
+  Fajr: '/audio/pre_fajr_final.mp3',
+  Dhuhr: '/audio/pre_dhuhr_final.mp3',
+  Asr: '/audio/pre_asr_final.mp3',
+  Maghrib: '/audio/pre_maghrib_final.mp3',
+  Isha: '/audio/pre_isha_final.mp3',
+};
+
+/** Play recorded audio for prayer-specific pre-prayer reminders, selectable Dua after Adhan, or Makkah Iqamah. */
 export async function playReminderSignal(
   kind: 'pre' | 'dua' | 'iqamah',
   volume = 0.9,
-  onEnded?: () => void
+  onEnded?: () => void,
+  prayerKey: ObligatoryPrayerKey = 'Fajr',
+  duaPresetId: DuaPresetId = 'classic'
 ): Promise<void> {
   stopAdhanPlayback();
+  const duaPreset = DUA_PRESETS.find((d) => d.id === duaPresetId) ?? DUA_PRESETS[0];
   const src =
     kind === 'pre'
-      ? '/audio/pre_prayer_clean.mp3'
+      ? PRE_PRAYER_AUDIO[prayerKey]
       : kind === 'dua'
-      ? '/audio/dua_after_adhan.mp3'
+      ? duaPreset.url
       : '/audio/iqamah_makkah.mp3';
   try {
     const audio = new Audio(src);

@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { Bell, Clock, Square, Volume2, VolumeX, X } from 'lucide-react';
 import { CALCULATION_METHODS } from '../data/cities';
-import { AUDIO_PRESETS } from '../lib/adhanAudio';
+import { AUDIO_PRESETS, DUA_PRESETS } from '../lib/adhanAudio';
 import { PRAYER_LABELS, PRAYER_ORDER } from '../lib/prayerCalc';
 import type {
   AppSettings,
   AudioPresetId,
   CityLocation,
+  DuaPresetId,
   ObligatoryPrayerKey,
   PrayerKey,
 } from '../types';
@@ -34,6 +35,7 @@ interface SettingsModalProps {
   onCycleAlert: (key: PrayerKey) => void;
   onOpenCityPicker: () => void;
   onPreviewAudio: (presetId?: AudioPresetId) => void;
+  onPreviewDua: (duaId: DuaPresetId) => void;
   onStopAudio: () => void;
   onTestReminder: (kind: 'pre' | 'dua' | 'iqamah') => void;
 }
@@ -50,6 +52,7 @@ export function SettingsModal({
   onCycleAlert,
   onOpenCityPicker,
   onPreviewAudio,
+  onPreviewDua,
   onStopAudio,
   onTestReminder,
 }: SettingsModalProps) {
@@ -385,7 +388,7 @@ export function SettingsModal({
                   <div>
                     <div className="text-sm font-medium">تنبيه قبل دخول وقت الصلاة</div>
                     <div className="text-xs text-[#64726d] dark:text-[#91a0ac]">
-                      تسجيل صوتي أصلي «اقترب موعد الصلاة» قبل الأذان
+                      تسجيل صوتي خاص بكل صلاة «اقتربت صلاة ...» قبل الأذان
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -444,17 +447,10 @@ export function SettingsModal({
                   <div>
                     <div className="text-sm font-medium">دعاء بعد الأذان</div>
                     <div className="text-xs text-[#64726d] dark:text-[#91a0ac]">
-                      تسجيل صوتي أصلي «اللهم رب هذه الدعوة التامة...» بعد انتهاء الأذان
+                      يشتغل مباشرة بعد انتهاء الأذان · اضغط على أي صوت لاختياره وتشغيله
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => onTestReminder('dua')}
-                      className="px-3 py-1.5 rounded-xl bg-[#f3f2ed] hover:bg-[#e8e6df] dark:bg-[#1c2630] dark:hover:bg-[#25323f] text-xs font-medium whitespace-nowrap cursor-pointer"
-                    >
-                      تجربة
-                    </button>
                     <button
                       type="button"
                       onClick={() =>
@@ -472,6 +468,50 @@ export function SettingsModal({
                     </button>
                   </div>
                 </div>
+
+                {settings.duaAfterAdhanEnabled && (
+                  <div className="grid grid-cols-1 gap-2">
+                    {DUA_PRESETS.map((dua) => {
+                      const active = settings.duaPreset === dua.id;
+                      const playingThis = active && isPlayingAudio;
+                      return (
+                        <button
+                          key={dua.id}
+                          type="button"
+                          onClick={() => {
+                            if (playingThis) {
+                              onStopAudio();
+                              return;
+                            }
+                            onUpdateSettings({ duaPreset: dua.id });
+                            onPreviewDua(dua.id);
+                          }}
+                          className={`flex items-center justify-between gap-3 text-right px-4 py-2.5 rounded-xl border transition-colors cursor-pointer ${
+                            active
+                              ? 'border-[#0f5c4d] dark:border-[#36b59a] bg-[#0f5c4d]/8 dark:bg-[#2ea88e]/12'
+                              : 'border-[#e8e6df] dark:border-[#222c37] hover:bg-[#f6f5f1] dark:hover:bg-[#18212b]'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="text-xs font-semibold text-[#16221f] dark:text-[#eef2f0]">
+                              {dua.labelAr}
+                            </div>
+                            <div className="text-[11px] text-[#66746f] dark:text-[#8ea0ac] mt-0.5">
+                              {dua.subtitleAr}
+                            </div>
+                          </div>
+                          <Volume2
+                            className={`w-4 h-4 shrink-0 ${
+                              active
+                                ? 'text-[#0f5c4d] dark:text-[#5ad4b8]'
+                                : 'text-[#8b9893] dark:text-[#6e7e8a]'
+                            }`}
+                          />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </section>
 
               {/* Iqamah reminder */}

@@ -12,6 +12,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { DEFAULT_CITY } from './data/cities';
 import {
   AUDIO_PRESETS,
+  DUA_PRESETS,
   playAdhanAudio,
   playReminderSignal,
   stopAdhanPlayback,
@@ -40,6 +41,7 @@ import type {
   AppSettings,
   AudioPresetId,
   CityLocation,
+  DuaPresetId,
   ObligatoryPrayerKey,
   PrayerKey,
   PrayerSchedule,
@@ -57,6 +59,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   prePrayerEnabled: true,
   prePrayerMinutes: 15,
   duaAfterAdhanEnabled: true,
+  duaPreset: 'classic',
   iqamahEnabled: true,
   iqamahDelays: {
     Fajr: 20,
@@ -431,10 +434,15 @@ export default function App() {
         clearSilentBannerTimer();
         setIsPlayingAudio(true);
         setActiveAdhanBanner(label);
-        void playReminderSignal('pre', 1, () => {
-          setIsPlayingAudio(false);
-          setActiveAdhanBanner(null);
-        });
+        void playReminderSignal(
+          'pre',
+          1,
+          () => {
+            setIsPlayingAudio(false);
+            setActiveAdhanBanner(null);
+          },
+          key
+        );
       });
     }
 
@@ -468,11 +476,18 @@ export default function App() {
         1,
         () => {
           if (settings.duaAfterAdhanEnabled) {
-            setActiveAdhanBanner('دعاء بعد الأذان · اللهم رب هذه الدعوة التامة...');
-            void playReminderSignal('dua', 1, () => {
-              setIsPlayingAudio(false);
-              setActiveAdhanBanner(null);
-            });
+            const dua = DUA_PRESETS.find((d) => d.id === settings.duaPreset) ?? DUA_PRESETS[0];
+            setActiveAdhanBanner(`دعاء بعد الأذان · ${dua.labelAr}`);
+            void playReminderSignal(
+              'dua',
+              1,
+              () => {
+                setIsPlayingAudio(false);
+                setActiveAdhanBanner(null);
+              },
+              'Fajr',
+              settings.duaPreset
+            );
           } else {
             setIsPlayingAudio(false);
             setActiveAdhanBanner(null);
@@ -530,6 +545,7 @@ export default function App() {
     settings.prePrayerEnabled,
     settings.prePrayerMinutes,
     settings.duaAfterAdhanEnabled,
+    settings.duaPreset,
     settings.iqamahEnabled,
     settings.iqamahDelays,
     clearSilentBannerTimer,
@@ -555,20 +571,47 @@ export default function App() {
     }));
   };
 
+  const handlePreviewDua = useCallback((duaId: DuaPresetId) => {
+    const dua = DUA_PRESETS.find((d) => d.id === duaId) ?? DUA_PRESETS[0];
+    clearSilentBannerTimer();
+    setIsPlayingAudio(true);
+    setAudioNotice(null);
+    setActiveAdhanBanner(`دعاء بعد الأذان · ${dua.labelAr}`);
+    void playReminderSignal(
+      'dua',
+      1,
+      () => {
+        setIsPlayingAudio(false);
+        setActiveAdhanBanner(null);
+      },
+      'Fajr',
+      duaId
+    );
+  }, [clearSilentBannerTimer]);
+
   const handleTestReminder = (kind: 'pre' | 'dua' | 'iqamah') => {
+    if (kind === 'dua') {
+      handlePreviewDua(settings.duaPreset);
+      return;
+    }
     const sampleKey: ObligatoryPrayerKey =
       nextPrayer.key === 'Sunrise' ? 'Dhuhr' : nextPrayer.key;
+    clearSilentBannerTimer();
     setIsPlayingAudio(true);
-    void playReminderSignal(kind, 1, () => {
-      setIsPlayingAudio(false);
-      setActiveAdhanBanner(null);
-    });
+    void playReminderSignal(
+      kind,
+      1,
+      () => {
+        setIsPlayingAudio(false);
+        setActiveAdhanBanner(null);
+      },
+      sampleKey,
+      settings.duaPreset
+    );
     triggerVibration();
     setActiveAdhanBanner(
       kind === 'pre'
-        ? `اقترب موعد صلاة ${PRAYER_LABELS[sampleKey]} (صوت أصلي)`
-        : kind === 'dua'
-        ? 'دعاء بعد الأذان · اللهم رب هذه الدعوة التامة...'
+        ? `اقتربت صلاة ${PRAYER_LABELS[sampleKey]}`
         : 'إقامة الصلاة من المسجد الحرام · الشيخ فاروق حضراوي'
     );
     setAudioNotice(null);
@@ -751,6 +794,7 @@ export default function App() {
         onCycleAlert={handleCycleAlert}
         onOpenCityPicker={() => setCityPickerOpen(true)}
         onPreviewAudio={handlePreviewAudio}
+        onPreviewDua={handlePreviewDua}
         onStopAudio={handleStopAudio}
         onTestReminder={handleTestReminder}
       />

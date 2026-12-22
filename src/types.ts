@@ -17,6 +17,8 @@ export type AudioPresetId =
   | 'qatami'
   | 'slimane';
 
+export type DuaPresetId = 'classic' | 'afasy' | 'shaarawy';
+
 export type ObligatoryPrayerKey = Exclude<PrayerKey, 'Sunrise'>;
 
 export interface CityLocation {
@@ -56,6 +58,7 @@ export interface AppSettings {
   prePrayerEnabled: boolean;
   prePrayerMinutes: number;
   duaAfterAdhanEnabled: boolean;
+  duaPreset: DuaPresetId;
   iqamahEnabled: boolean;
   iqamahDelays: Record<ObligatoryPrayerKey, number>;
   alerts: Record<PrayerKey, AlertMode>;
