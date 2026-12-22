@@ -55,6 +55,119 @@
   padding-bottom: calc(5.5rem + env(safe-area-inset-bottom, 0px));
 }
 
+.splash-bg {
+  background: radial-gradient(circle at 50% 44%, #106351 0%, #093b30 45%, #05221c 80%, #041914 100%);
+}
+
+@keyframes splashFade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes splashGlideUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 14px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes splashExpandX {
+  from {
+    opacity: 0;
+    transform: scaleX(0.15);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes splashIconPop {
+  from {
+    opacity: 0;
+    transform: scale(0.86) translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+}
+
+@keyframes splashGeoA {
+  from {
+    opacity: 0;
+    transform: scale(0.82) rotate(-14deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@keyframes splashGeoB {
+  from {
+    opacity: 0;
+    transform: scale(0.82) rotate(60deg);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(45deg);
+  }
+}
+
+@keyframes splashSlowSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.splash-frame-in {
+  animation: splashFade 0.65s ease-out both;
+}
+
+.splash-title-in {
+  animation: splashGlideUp 0.72s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+
+.splash-divider-in {
+  animation: splashExpandX 0.68s cubic-bezier(0.22, 1, 0.36, 1) 0.2s both;
+}
+
+.splash-icon-in {
+  animation: splashIconPop 0.78s cubic-bezier(0.16, 1, 0.3, 1) 0.24s both;
+}
+
+.splash-geo-a {
+  animation: splashGeoA 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.22s both;
+}
+
+.splash-geo-b {
+  animation: splashGeoB 0.95s cubic-bezier(0.22, 1, 0.36, 1) 0.28s both;
+}
+
+.splash-ring-spin {
+  animation: splashFade 0.9s ease-out 0.15s both, splashSlowSpin 38s linear infinite;
+}
+
+.splash-glow {
+  animation: splashFade 0.9s ease-out 0.3s both;
+}
+
+.splash-credit-in {
+  animation: splashGlideUp 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.48s both;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

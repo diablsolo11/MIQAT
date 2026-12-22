@@ -361,14 +361,15 @@ export function PrayerTimesView({
             <table className="w-full text-right border-collapse">
               <thead>
                 <tr className="border-b border-[#efede8] dark:border-[#1e2731] text-xs font-medium text-[#64726d] dark:text-[#8c9ca8]">
-                  <th className="py-3 pr-5 pl-2 font-medium whitespace-nowrap">اليوم</th>
-                  <th className="py-3 px-2 font-medium text-center whitespace-nowrap">الفجر</th>
-                  <th className="py-3 px-2 font-medium text-center whitespace-nowrap">الظهر</th>
-                  <th className="py-3 px-2 font-medium text-center whitespace-nowrap">المغرب</th>
-                  <th className="py-3 pl-5 pr-2 font-medium text-center whitespace-nowrap">العشاء</th>
+                  <th className="py-3 pr-4 pl-1.5 font-medium whitespace-nowrap">اليوم</th>
+                  <th className="py-3 px-1.5 font-medium text-center whitespace-nowrap">الفجر</th>
+                  <th className="py-3 px-1.5 font-medium text-center whitespace-nowrap">الظهر</th>
+                  <th className="py-3 px-1.5 font-medium text-center whitespace-nowrap">العصر</th>
+                  <th className="py-3 px-1.5 font-medium text-center whitespace-nowrap">المغرب</th>
+                  <th className="py-3 pl-4 pr-1.5 font-medium text-center whitespace-nowrap">العشاء</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#f2f0eb] dark:divide-[#1c2630] text-xs sm:text-sm">
+              <tbody className="divide-y divide-[#f2f0eb] dark:divide-[#1c2630] text-[11px] sm:text-xs">
                 {weeklySchedules.map((day, index) => {
                   const isToday = index === 0;
                   const shortDay = day.gregorianLabel.split('،')[0] || day.dateKey;
@@ -383,24 +384,27 @@ export function PrayerTimesView({
                           : 'hover:bg-[#faf9f6] dark:hover:bg-[#172029]'
                       }
                     >
-                      <td className="py-3.5 pr-5 pl-2 whitespace-nowrap">
+                      <td className="py-3.5 pr-4 pl-1.5 whitespace-nowrap">
                         <div className="text-[#16221f] dark:text-[#eef2f0]">
                           {isToday ? 'اليوم' : shortDay}
                         </div>
-                        <div className="text-[11px] text-[#6d7a75] dark:text-[#8a99a5] tabular-nums">
+                        <div className="text-[10px] sm:text-[11px] text-[#6d7a75] dark:text-[#8a99a5] tabular-nums">
                           {shortDate}
                         </div>
                       </td>
-                      <td className="py-3.5 px-2 text-center tabular-nums text-[#2c3b36] dark:text-[#d5e0dc]">
+                      <td className="py-3.5 px-1.5 text-center tabular-nums text-[#2c3b36] dark:text-[#d5e0dc]">
                         {applyMinuteOffset(day.timings.Fajr, settings.offsets.Fajr || 0)}
                       </td>
-                      <td className="py-3.5 px-2 text-center tabular-nums text-[#2c3b36] dark:text-[#d5e0dc]">
+                      <td className="py-3.5 px-1.5 text-center tabular-nums text-[#2c3b36] dark:text-[#d5e0dc]">
                         {applyMinuteOffset(day.timings.Dhuhr, settings.offsets.Dhuhr || 0)}
                       </td>
-                      <td className="py-3.5 px-2 text-center tabular-nums text-[#2c3b36] dark:text-[#d5e0dc]">
+                      <td className="py-3.5 px-1.5 text-center tabular-nums text-[#2c3b36] dark:text-[#d5e0dc]">
+                        {applyMinuteOffset(day.timings.Asr, settings.offsets.Asr || 0)}
+                      </td>
+                      <td className="py-3.5 px-1.5 text-center tabular-nums text-[#2c3b36] dark:text-[#d5e0dc]">
                         {applyMinuteOffset(day.timings.Maghrib, settings.offsets.Maghrib || 0)}
                       </td>
-                      <td className="py-3.5 pl-5 pr-2 text-center tabular-nums text-[#2c3b36] dark:text-[#d5e0dc]">
+                      <td className="py-3.5 pl-4 pr-1.5 text-center tabular-nums text-[#2c3b36] dark:text-[#d5e0dc]">
                         {applyMinuteOffset(day.timings.Isha, settings.offsets.Isha || 0)}
                       </td>
                     </tr>

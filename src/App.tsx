@@ -9,15 +9,27 @@ import { CityPickerModal } from './components/CityPickerModal';
 import { PrayerTimesView } from './components/PrayerTimesView';
 import { QiblaView } from './components/QiblaView';
 import { SettingsModal } from './components/SettingsModal';
+import { SplashScreen } from './components/SplashScreen';
 import { DEFAULT_CITY } from './data/cities';
 import {
   AUDIO_PRESETS,
   DUA_PRESETS,
+  IQAMAH_AUDIO_PATH,
+  getAdhanAudioPath,
+  getDuaAudioPath,
+  getPrePrayerAudioPath,
   playAdhanAudio,
   playReminderSignal,
   stopAdhanPlayback,
 } from './lib/adhanAudio';
-import { getPhoneRingerMode, vibrateThreeTimes } from './lib/deviceBridge';
+import {
+  getPhoneRingerMode,
+  hasNativeAlarmScheduler,
+  scheduleNativeAlarms,
+  stopNativePlayback,
+  vibrateThreeTimes,
+  type NativeScheduledAlarm,
+} from './lib/deviceBridge';
 import {
   getCurrentCoords,
   getGeoErrorMessageAr,
@@ -33,6 +45,7 @@ import {
   fetchMonthlyFromAladhan,
   formatTimeDisplay,
   getCityNowParts,
+  getTimezoneOffsetHours,
   isNightTime,
   resolveNextPrayer,
   timeToSeconds,
@@ -100,6 +113,18 @@ const NAV_ITEMS: { id: TabId; label: string; icon: typeof Clock }[] = [
   { id: 'qibla', label: 'القبلة', icon: Compass },
 ];
 
+function toAndroidAssetPath(publicUrl: string): string {
+  return `public${publicUrl.startsWith('/') ? publicUrl : `/${publicUrl}`}`;
+}
+
+function cityWallClockToEpochMs(dateKey: string, hhmm: string, timezone: string): number {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const [hh, mm] = hhmm.split(':').map(Number);
+  const approxUtc = Date.UTC(y, m - 1, d, hh, mm, 0);
+  const offsetHours = getTimezoneOffsetHours(timezone, new Date(approxUtc));
+  return approxUtc - offsetHours * 3600000;
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('times');
   const [city, setCity] = useState<CityLocation>(() => readJson(STORAGE_CITY, DEFAULT_CITY));
@@ -114,6 +139,7 @@ export default function App() {
     };
   });
 
+  const [showSplash, setShowSplash] = useState(true);
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -131,6 +157,7 @@ export default function App() {
   const triggeredEventsRef = useRef<Set<string>>(new Set());
   const autoLocatedRef = useRef(false);
   const silentBannerTimerRef = useRef<number | null>(null);
+  const lastAlarmPayloadRef = useRef<string>('');
 
   // Follow system/phone light or dark appearance automatically
   useEffect(() => {
@@ -211,12 +238,35 @@ export default function App() {
     }
   }, [handleDetectLocation]);
 
-  // Live 1-second clock ticker
+  // Live 1-second clock ticker that automatically pauses when app is backgrounded/screen is off
   useEffect(() => {
-    const timer = window.setInterval(() => {
-      setNow(new Date());
-    }, 1000);
-    return () => window.clearInterval(timer);
+    let timer: number | null = null;
+    const start = () => {
+      if (timer !== null) return;
+      timer = window.setInterval(() => {
+        setNow(new Date());
+      }, 1000);
+    };
+    const stop = () => {
+      if (timer !== null) {
+        window.clearInterval(timer);
+        timer = null;
+      }
+    };
+    const onVisibility = () => {
+      if (document.hidden) {
+        stop();
+      } else {
+        setNow(new Date());
+        start();
+      }
+    };
+    if (!document.hidden) start();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, []);
 
   // Fetch accurate monthly schedule from Aladhan API when city/method/school/month changes
@@ -257,16 +307,28 @@ export default function App() {
     };
   }, []);
 
-  // Compute today's schedule & next 7 days (preferring API, seamlessly falling back to astronomical math)
+  // Compute today's schedule & next 7 days ONLY once per day or when city/method/school/API changes (not every second)
   const weeklySchedules = useMemo<PrayerSchedule[]>(() => {
-    const offlineWeek = buildWeeklyOffline(city, settings.methodId, settings.asrSchool, now);
+    const [y, m, d] = cityNowParts.dateKey.split('-').map(Number);
+    const dayAnchor = new Date(Date.UTC(y, m - 1, d, 12));
+    const offlineWeek = buildWeeklyOffline(city, settings.methodId, settings.asrSchool, dayAnchor);
     if (apiMonthSchedules.length === 0) return offlineWeek;
 
     return offlineWeek.map((fallbackDay) => {
-      const match = apiMonthSchedules.find((d) => d.dateKey === fallbackDay.dateKey);
+      const match = apiMonthSchedules.find((row) => row.dateKey === fallbackDay.dateKey);
       return match ?? fallbackDay;
     });
-  }, [apiMonthSchedules, city, settings.methodId, settings.asrSchool, now]);
+  }, [apiMonthSchedules, city, settings.methodId, settings.asrSchool, cityNowParts.dateKey]);
+
+  // Keep triggeredEventsRef lean in memory by pruning keys from previous days
+  useEffect(() => {
+    const prefix = `${cityNowParts.dateKey}_`;
+    triggeredEventsRef.current.forEach((key) => {
+      if (!key.startsWith(prefix)) {
+        triggeredEventsRef.current.delete(key);
+      }
+    });
+  }, [cityNowParts.dateKey]);
 
   const todaySchedule = weeklySchedules[0];
   const tomorrowSchedule = useMemo(() => {
@@ -367,6 +429,7 @@ export default function App() {
   const handleStopAudio = useCallback(() => {
     clearSilentBannerTimer();
     stopAdhanPlayback();
+    stopNativePlayback();
     setIsPlayingAudio(false);
     setActiveAdhanBanner(null);
     setAudioNotice(null);
@@ -399,10 +462,99 @@ export default function App() {
     [settings.audioPreset]
   );
 
-  // Trigger pre-prayer reminder (default 15 min before), Adhan, and Iqamah reminders automatically
+  // Sync exact 7-day native Android alarms (fires even when screen is off, in Doze mode, or app is closed)
   useEffect(() => {
+    if (!hasNativeAlarmScheduler() || weeklySchedules.length === 0) return;
+
+    const nowMs = Date.now();
+    const allPrayers: PrayerKey[] = ['Fajr', 'Sunrise', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
+    const alarms: NativeScheduledAlarm[] = [];
+
+    weeklySchedules.forEach((day, dayIdx) => {
+      allPrayers.forEach((key, pIdx) => {
+        if (settings.alerts[key] === 'silent') return;
+        const baseTime = applyMinuteOffset(day.timings[key], settings.offsets[key] || 0);
+        const adhanMs = cityWallClockToEpochMs(day.dateKey, baseTime, city.timezone);
+        const isObligatory = key !== 'Sunrise';
+
+        // 1. Pre-prayer reminder (only for obligatory prayers)
+        if (isObligatory && settings.prePrayerEnabled && settings.prePrayerMinutes > 0) {
+          const preMs = adhanMs - settings.prePrayerMinutes * 60000;
+          if (preMs > nowMs + 5000) {
+            alarms.push({
+              id: 1000 + dayIdx * 100 + pIdx * 10 + 1,
+              triggerAtMs: preMs,
+              kind: 'pre',
+              title: `اقتربت صلاة ${PRAYER_LABELS[key]}`,
+              body: `${city.nameAr} · الأذان بعد ${settings.prePrayerMinutes} دقيقة (${formatTimeDisplay(baseTime, settings.timeFormat)})`,
+              audioAsset: toAndroidAssetPath(getPrePrayerAudioPath(key)),
+            });
+          }
+        }
+
+        // 2. Adhan at prayer time (+ optional Dua after Adhan)
+        if (adhanMs > nowMs + 5000) {
+          alarms.push({
+            id: 1000 + dayIdx * 100 + pIdx * 10 + 2,
+            triggerAtMs: adhanMs,
+            kind: 'adhan',
+            title: `حان الآن وقت صلاة ${PRAYER_LABELS[key]}`,
+            body: `${city.nameAr} · ${formatTimeDisplay(baseTime, settings.timeFormat)}`,
+            audioAsset: toAndroidAssetPath(getAdhanAudioPath(settings.audioPreset, key === 'Fajr')),
+            duaAsset:
+              isObligatory && settings.duaAfterAdhanEnabled
+                ? toAndroidAssetPath(getDuaAudioPath(settings.duaPreset))
+                : undefined,
+          });
+        }
+
+        // 3. Iqamah reminder after Adhan
+        if (isObligatory && settings.iqamahEnabled) {
+          const delayMin = settings.iqamahDelays[key] ?? 0;
+          if (delayMin > 0) {
+            const iqamahMs = adhanMs + delayMin * 60000;
+            if (iqamahMs > nowMs + 5000) {
+              const iqamahTime = applyMinuteOffset(baseTime, delayMin);
+              alarms.push({
+                id: 1000 + dayIdx * 100 + pIdx * 10 + 3,
+                triggerAtMs: iqamahMs,
+                kind: 'iqamah',
+                title: `حان الآن وقت إقامة صلاة ${PRAYER_LABELS[key]}`,
+                body: `${city.nameAr} · ${formatTimeDisplay(iqamahTime, settings.timeFormat)}`,
+                audioAsset: toAndroidAssetPath(IQAMAH_AUDIO_PATH),
+              });
+            }
+          }
+        }
+      });
+    });
+
+    const payload = JSON.stringify(alarms);
+    if (payload === lastAlarmPayloadRef.current) return;
+    if (scheduleNativeAlarms(alarms)) {
+      lastAlarmPayloadRef.current = payload;
+    }
+  }, [
+    weeklySchedules,
+    city.nameAr,
+    city.timezone,
+    settings.alerts,
+    settings.offsets,
+    settings.audioPreset,
+    settings.duaAfterAdhanEnabled,
+    settings.duaPreset,
+    settings.prePrayerEnabled,
+    settings.prePrayerMinutes,
+    settings.iqamahEnabled,
+    settings.iqamahDelays,
+    settings.timeFormat,
+  ]);
+
+  // Trigger pre-prayer reminder (default 15 min before), Adhan, and Iqamah reminders in browsers (native APK uses AlarmManager above)
+  useEffect(() => {
+    if (hasNativeAlarmScheduler()) return;
     const currentHHMM = `${String(cityNowParts.hour).padStart(2, '0')}:${String(cityNowParts.minute).padStart(2, '0')}`;
-    if (cityNowParts.second > 3) return;
+    if (cityNowParts.second > 15) return;
 
     const obligatoryPrayers: ObligatoryPrayerKey[] = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
     const isSilentOrVibrate = () => {
@@ -798,6 +950,8 @@ export default function App() {
         onStopAudio={handleStopAudio}
         onTestReminder={handleTestReminder}
       />
+
+      {showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
     </div>
   );
 }

@@ -36,7 +36,7 @@ jobs:
           npx cap init "Miqat" "com.miqat.prayer" --web-dir dist
           npx cap add android
 
-      - name: Configure Arabic name, safe-area insets, ringer bridge and permissions
+      - name: Configure Arabic name, safe-area insets, background alarms and permissions
         run: |
           python3 - <<'EOF'
           from pathlib import Path
@@ -53,28 +53,615 @@ jobs:
               '    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
               '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
               '    <uses-permission android:name="android.permission.VIBRATE" />',
+              '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+              '    <uses-permission android:name="android.permission.WAKE_LOCK" />',
+              '    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />',
+              '    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />',
+              '    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />',
+              '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
+              '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />',
+              '    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />',
           ]
           missing = [p for p in perms if p.strip() not in m]
           if missing:
               m = m.replace("</manifest>", "\n".join(missing) + "\n</manifest>")
-              manifest_path.write_text(m, encoding="utf-8")
 
-          main_activity = Path("android/app/src/main/java/com/miqat/prayer/MainActivity.java")
-          java_code = textwrap.dedent("""\
+          receivers_xml = textwrap.dedent("""\
+                  <service
+                      android:name=".AlarmPlaybackService"
+                      android:exported="false"
+                      android:foregroundServiceType="mediaPlayback" />
+                  <receiver android:name=".AlarmReceiver" android:exported="false" />
+                  <receiver android:name=".StopAlarmReceiver" android:exported="false" />
+                  <receiver android:name=".BootReceiver" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.BOOT_COMPLETED" />
+                          <action android:name="android.intent.action.TIME_SET" />
+                          <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                      </intent-filter>
+                  </receiver>
+          """)
+          if '".AlarmReceiver"' not in m:
+              m = m.replace("</application>", receivers_xml + "\n    </application>")
+          elif '".AlarmPlaybackService"' not in m:
+              service_xml = textwrap.dedent("""\
+                  <service
+                      android:name=".AlarmPlaybackService"
+                      android:exported="false"
+                      android:foregroundServiceType="mediaPlayback" />
+              """)
+              m = m.replace("</application>", service_xml + "\n    </application>")
+          manifest_path.write_text(m, encoding="utf-8")
+
+          pkg_dir = Path("android/app/src/main/java/com/miqat/prayer")
+          pkg_dir.mkdir(parents=True, exist_ok=True)
+
+          (pkg_dir / "AlarmScheduler.java").write_text(textwrap.dedent("""\
           package com.miqat.prayer;
 
+          import android.app.AlarmManager;
+          import android.app.PendingIntent;
           import android.content.Context;
-          import android.content.res.Configuration;
-          import android.graphics.Color;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.os.Build;
+          import org.json.JSONArray;
+          import org.json.JSONObject;
+          import java.util.HashSet;
+          import java.util.Set;
+
+          public class AlarmScheduler {
+              private static final String PREFS = "miqat_alarms";
+              private static final String KEY_JSON = "alarms_json";
+              private static final String KEY_IDS = "alarm_ids";
+
+              public static void saveAndSchedule(Context context, String json) {
+                  SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                  prefs.edit().putString(KEY_JSON, json).apply();
+                  rescheduleFromJson(context, json);
+              }
+
+              public static void rescheduleSaved(Context context) {
+                  SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                  String json = prefs.getString(KEY_JSON, null);
+                  if (json != null && !json.isEmpty()) {
+                      rescheduleFromJson(context, json);
+                  }
+              }
+
+              private static void cancelAllSaved(Context context, AlarmManager am, SharedPreferences prefs) {
+                  Set<String> oldIds = prefs.getStringSet(KEY_IDS, null);
+                  if (oldIds == null) return;
+                  for (String idStr : oldIds) {
+                      try {
+                          int id = Integer.parseInt(idStr);
+                          Intent intent = new Intent(context, AlarmReceiver.class);
+                          PendingIntent pi = PendingIntent.getBroadcast(
+                              context,
+                              id,
+                              intent,
+                              PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                          );
+                          am.cancel(pi);
+                          pi.cancel();
+                      } catch (Exception ignored) {
+                      }
+                  }
+              }
+
+              private static void rescheduleFromJson(Context context, String json) {
+                  AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+                  if (am == null) return;
+                  SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                  cancelAllSaved(context, am, prefs);
+
+                  Set<String> newIds = new HashSet<>();
+                  long now = System.currentTimeMillis();
+                  try {
+                      JSONArray arr = new JSONArray(json);
+                      for (int i = 0; i < arr.length(); i++) {
+                          JSONObject obj = arr.optJSONObject(i);
+                          if (obj == null) continue;
+                          int id = obj.optInt("id", 0);
+                          long triggerAtMs = obj.optLong("triggerAtMs", 0L);
+                          if (id == 0 || triggerAtMs <= now + 3000L) continue;
+
+                          Intent intent = new Intent(context, AlarmReceiver.class);
+                          intent.putExtra("id", id);
+                          intent.putExtra("kind", obj.optString("kind", "adhan"));
+                          intent.putExtra("title", obj.optString("title", "ميقات"));
+                          intent.putExtra("body", obj.optString("body", ""));
+                          intent.putExtra("audioAsset", obj.optString("audioAsset", ""));
+                          intent.putExtra("duaAsset", obj.optString("duaAsset", ""));
+
+                          PendingIntent pi = PendingIntent.getBroadcast(
+                              context,
+                              id,
+                              intent,
+                              PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                          );
+
+                          scheduleExact(context, am, triggerAtMs, pi);
+                          newIds.add(String.valueOf(id));
+                      }
+                  } catch (Exception ignored) {
+                  }
+                  prefs.edit().putStringSet(KEY_IDS, newIds).apply();
+              }
+
+              private static void scheduleExact(Context context, AlarmManager am, long triggerAtMs, PendingIntent pi) {
+                  Intent showIntent = new Intent(context, MainActivity.class);
+                  PendingIntent showPi = PendingIntent.getActivity(
+                      context,
+                      0,
+                      showIntent,
+                      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                  );
+                  try {
+                      AlarmManager.AlarmClockInfo info = new AlarmManager.AlarmClockInfo(triggerAtMs, showPi);
+                      am.setAlarmClock(info, pi);
+                      return;
+                  } catch (Exception ignored) {
+                  }
+                  try {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                          am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+                      } else {
+                          am.setExact(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+                      }
+                      return;
+                  } catch (Exception ignored) {
+                  }
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                      am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+                  } else {
+                      am.set(AlarmManager.RTC_WAKEUP, triggerAtMs, pi);
+                  }
+              }
+          }
+          """), encoding="utf-8")
+
+          (pkg_dir / "AlarmPlaybackService.java").write_text(textwrap.dedent("""\
+          package com.miqat.prayer;
+
+          import android.app.Notification;
+          import android.app.NotificationManager;
+          import android.app.Service;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.pm.ServiceInfo;
+          import android.content.res.AssetFileDescriptor;
+          import android.media.AudioAttributes;
+          import android.media.MediaPlayer;
+          import android.os.Build;
+          import android.os.IBinder;
+          import android.os.PowerManager;
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.InputStream;
+
+          public class AlarmPlaybackService extends Service {
+              public static final String ACTION_STOP = "com.miqat.prayer.STOP_PLAYBACK";
+              private MediaPlayer player;
+              private PowerManager.WakeLock wakeLock;
+              private int activeNotifId = 1001;
+
+              public static void startPlayback(Context context, int id, String title, String body, String audioAsset, String duaAsset) {
+                  Intent svc = new Intent(context, AlarmPlaybackService.class);
+                  svc.putExtra("id", id);
+                  svc.putExtra("title", title);
+                  svc.putExtra("body", body);
+                  svc.putExtra("audioAsset", audioAsset);
+                  svc.putExtra("duaAsset", duaAsset);
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      context.startForegroundService(svc);
+                  } else {
+                      context.startService(svc);
+                  }
+              }
+
+              public static void stopServicePlayback(Context context) {
+                  try {
+                      Intent stopIntent = new Intent(context, AlarmPlaybackService.class);
+                      context.stopService(stopIntent);
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              private void acquireWakeLock() {
+                  releaseWakeLock();
+                  try {
+                      PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                      if (pm != null) {
+                          wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "miqat:AdhanPlayback");
+                          wakeLock.setReferenceCounted(false);
+                          wakeLock.acquire(7L * 60L * 1000L);
+                      }
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              private void releaseWakeLock() {
+                  if (wakeLock != null) {
+                      try {
+                          if (wakeLock.isHeld()) wakeLock.release();
+                      } catch (Exception ignored) {
+                      }
+                      wakeLock = null;
+                  }
+              }
+
+              private void releasePlayer() {
+                  if (player != null) {
+                      try {
+                          if (player.isPlaying()) player.stop();
+                      } catch (Exception ignored) {
+                      }
+                      try {
+                          player.release();
+                      } catch (Exception ignored) {
+                      }
+                      player = null;
+                  }
+              }
+
+              private void setPlayerAsset(MediaPlayer mp, String assetPath) throws Exception {
+                  try (AssetFileDescriptor afd = getAssets().openFd(assetPath)) {
+                      mp.setDataSource(afd.getFileDescriptor(), afd.getStartOffset(), afd.getLength());
+                  } catch (Exception compressed) {
+                      File out = new File(getCacheDir(), assetPath.replace('/', '_'));
+                      if (!out.exists()) {
+                          try (InputStream in = getAssets().open(assetPath);
+                               FileOutputStream fos = new FileOutputStream(out)) {
+                              byte[] buf = new byte[8192];
+                              int n;
+                              while ((n = in.read(buf)) != -1) fos.write(buf, 0, n);
+                          }
+                      }
+                      mp.setDataSource(out.getAbsolutePath());
+                  }
+              }
+
+              private void playAssetChain(String firstAsset, String secondAsset) {
+                  releasePlayer();
+                  if (firstAsset == null || firstAsset.isEmpty()) {
+                      stopAndFinish();
+                      return;
+                  }
+                  acquireWakeLock();
+                  try {
+                      MediaPlayer mp = new MediaPlayer();
+                      mp.setAudioAttributes(
+                          new AudioAttributes.Builder()
+                              .setUsage(AudioAttributes.USAGE_ALARM)
+                              .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                              .build()
+                      );
+                      setPlayerAsset(mp, firstAsset);
+                      mp.setOnCompletionListener(p -> {
+                          if (secondAsset != null && !secondAsset.isEmpty()) {
+                              playAssetChain(secondAsset, null);
+                          } else {
+                              stopAndFinish();
+                          }
+                      });
+                      mp.setOnErrorListener((p, what, extra) -> {
+                          stopAndFinish();
+                          return true;
+                      });
+                      mp.prepare();
+                      player = mp;
+                      mp.start();
+                  } catch (Exception e) {
+                      stopAndFinish();
+                  }
+              }
+
+              private void stopAndFinish() {
+                  releasePlayer();
+                  releaseWakeLock();
+                  try {
+                      stopForeground(true);
+                  } catch (Exception ignored) {
+                  }
+                  stopSelf();
+              }
+
+              @Override
+              public int onStartCommand(Intent intent, int flags, int startId) {
+                  if (intent == null) {
+                      stopAndFinish();
+                      return START_NOT_STICKY;
+                  }
+                  if (ACTION_STOP.equals(intent.getAction())) {
+                      NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                      if (nm != null) nm.cancel(activeNotifId);
+                      stopAndFinish();
+                      return START_NOT_STICKY;
+                  }
+                  activeNotifId = intent.getIntExtra("id", 1001);
+                  String title = intent.getStringExtra("title");
+                  String body = intent.getStringExtra("body");
+                  String audioAsset = intent.getStringExtra("audioAsset");
+                  String duaAsset = intent.getStringExtra("duaAsset");
+                  if (title == null) title = "ميقات";
+                  if (body == null) body = "";
+
+                  Notification notif = AlarmReceiver.buildNotification(this, activeNotifId, title, body, true);
+                  try {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                          startForeground(activeNotifId, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+                      } else {
+                          startForeground(activeNotifId, notif);
+                      }
+                  } catch (Exception ignored) {
+                      AlarmReceiver.showNotification(this, activeNotifId, title, body, true);
+                  }
+
+                  playAssetChain(audioAsset, duaAsset);
+                  return START_NOT_STICKY;
+              }
+
+              @Override
+              public void onDestroy() {
+                  releasePlayer();
+                  releaseWakeLock();
+                  super.onDestroy();
+              }
+
+              @Override
+              public IBinder onBind(Intent intent) {
+                  return null;
+              }
+          }
+          """), encoding="utf-8")
+
+          (pkg_dir / "AlarmReceiver.java").write_text(textwrap.dedent("""\
+          package com.miqat.prayer;
+
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.media.AudioAttributes;
           import android.media.AudioManager;
           import android.os.Build;
-          import android.os.Bundle;
+          import android.os.Handler;
+          import android.os.Looper;
+          import android.os.PowerManager;
           import android.os.VibrationAttributes;
           import android.os.VibrationEffect;
           import android.os.Vibrator;
           import android.os.VibratorManager;
+
+          public class AlarmReceiver extends BroadcastReceiver {
+              public static final String CHANNEL_ID = "miqat_prayer_alerts";
+              private static final long[] THREE_PULSES = new long[]{0, 320, 180, 320, 180, 320};
+              private static PowerManager.WakeLock activeWakeLock;
+
+              public static void vibrateThreeTimes(Context context) {
+                  try {
+                      Vibrator vibrator;
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                          VibratorManager vm = (VibratorManager) context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
+                          vibrator = vm != null ? vm.getDefaultVibrator() : null;
+                      } else {
+                          vibrator = (Vibrator) context.getSystemService(Context.VIBRATOR_SERVICE);
+                      }
+                      if (vibrator == null || !vibrator.hasVibrator()) return;
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                          VibrationEffect effect = VibrationEffect.createWaveform(THREE_PULSES, -1);
+                          VibrationAttributes attrs = new VibrationAttributes.Builder()
+                              .setUsage(VibrationAttributes.USAGE_ALARM)
+                              .build();
+                          vibrator.vibrate(effect, attrs);
+                      } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                          VibrationEffect effect = VibrationEffect.createWaveform(THREE_PULSES, -1);
+                          AudioAttributes audioAttrs = new AudioAttributes.Builder()
+                              .setUsage(AudioAttributes.USAGE_ALARM)
+                              .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                              .build();
+                          vibrator.vibrate(effect, audioAttrs);
+                      } else {
+                          vibrator.vibrate(THREE_PULSES, -1);
+                      }
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              public static synchronized void stopActivePlayback(Context context) {
+                  AlarmPlaybackService.stopServicePlayback(context);
+                  releaseWakeLock();
+              }
+
+              private static synchronized void acquireWakeLock(Context context, long timeoutMs) {
+                  releaseWakeLock();
+                  try {
+                      PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+                      if (pm != null) {
+                          activeWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "miqat:PrayerAlarm");
+                          activeWakeLock.setReferenceCounted(false);
+                          activeWakeLock.acquire(timeoutMs);
+                      }
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              private static synchronized void releaseWakeLock() {
+                  if (activeWakeLock != null) {
+                      try {
+                          if (activeWakeLock.isHeld()) activeWakeLock.release();
+                      } catch (Exception ignored) {
+                      }
+                      activeWakeLock = null;
+                  }
+              }
+
+              public static void ensureChannel(NotificationManager nm) {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      NotificationChannel channel = nm.getNotificationChannel(CHANNEL_ID);
+                      if (channel == null) {
+                          channel = new NotificationChannel(
+                              CHANNEL_ID,
+                              "تنبيهات الصلاة والأذان",
+                              NotificationManager.IMPORTANCE_HIGH
+                          );
+                          channel.setDescription("تنبيهات مواقيت الصلاة والأذان والإقامة");
+                          channel.setSound(null, null);
+                          channel.enableVibration(false);
+                          channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+                          nm.createNotificationChannel(channel);
+                      }
+                  }
+              }
+
+              public static Notification buildNotification(Context context, int id, String title, String body, boolean withStopButton) {
+                  NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+                  if (nm != null) {
+                      ensureChannel(nm);
+                  }
+
+                  Intent openIntent = new Intent(context, MainActivity.class);
+                  openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                  PendingIntent openPi = PendingIntent.getActivity(
+                      context,
+                      id,
+                      openIntent,
+                      PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                  );
+
+                  Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                      ? new Notification.Builder(context, CHANNEL_ID)
+                      : new Notification.Builder(context);
+
+                  builder
+                      .setSmallIcon(context.getApplicationInfo().icon)
+                      .setContentTitle(title)
+                      .setContentText(body)
+                      .setContentIntent(openPi)
+                      .setAutoCancel(!withStopButton)
+                      .setOngoing(withStopButton)
+                      .setPriority(Notification.PRIORITY_HIGH)
+                      .setCategory(Notification.CATEGORY_ALARM);
+
+                  if (withStopButton) {
+                      Intent stopIntent = new Intent(context, StopAlarmReceiver.class);
+                      stopIntent.putExtra("id", id);
+                      PendingIntent stopPi = PendingIntent.getBroadcast(
+                          context,
+                          id + 50000,
+                          stopIntent,
+                          PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                      );
+                      builder.addAction(0, "إيقاف", stopPi);
+                  }
+
+                  return builder.build();
+              }
+
+              public static void showNotification(Context context, int id, String title, String body, boolean withStopButton) {
+                  try {
+                      NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+                      if (nm == null) return;
+                      nm.notify(id, buildNotification(context, id, title, body, withStopButton));
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              @Override
+              public void onReceive(Context context, Intent intent) {
+                  int id = intent.getIntExtra("id", 1001);
+                  String title = intent.getStringExtra("title");
+                  String body = intent.getStringExtra("body");
+                  String audioAsset = intent.getStringExtra("audioAsset");
+                  String duaAsset = intent.getStringExtra("duaAsset");
+                  if (title == null) title = "ميقات";
+                  if (body == null) body = "";
+
+                  AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+                  int mode = am != null ? am.getRingerMode() : AudioManager.RINGER_MODE_NORMAL;
+                  boolean isSilentOrVibrate =
+                      mode == AudioManager.RINGER_MODE_SILENT || mode == AudioManager.RINGER_MODE_VIBRATE;
+
+                  // Keep CPU awake briefly so the 3 vibration pulses finish even in Doze / Battery Saver
+                  acquireWakeLock(context, 4000L);
+                  vibrateThreeTimes(context);
+
+                  if (isSilentOrVibrate) {
+                      showNotification(context, id, title, body + " · اهتزاز فقط", false);
+                      new Handler(Looper.getMainLooper()).postDelayed(AlarmReceiver::releaseWakeLock, 2500L);
+                      return;
+                  }
+
+                  try {
+                      AlarmPlaybackService.startPlayback(context, id, title, body, audioAsset, duaAsset);
+                  } catch (Exception ignored) {
+                      showNotification(context, id, title, body, false);
+                  }
+                  new Handler(Looper.getMainLooper()).postDelayed(AlarmReceiver::releaseWakeLock, 2500L);
+              }
+          }
+          """), encoding="utf-8")
+
+          (pkg_dir / "StopAlarmReceiver.java").write_text(textwrap.dedent("""\
+          package com.miqat.prayer;
+
+          import android.app.NotificationManager;
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.Intent;
+
+          public class StopAlarmReceiver extends BroadcastReceiver {
+              @Override
+              public void onReceive(Context context, Intent intent) {
+                  AlarmReceiver.stopActivePlayback(context);
+                  int id = intent.getIntExtra("id", 0);
+                  if (id != 0) {
+                      NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+                      if (nm != null) nm.cancel(id);
+                  }
+              }
+          }
+          """), encoding="utf-8")
+
+          (pkg_dir / "BootReceiver.java").write_text(textwrap.dedent("""\
+          package com.miqat.prayer;
+
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.Intent;
+
+          public class BootReceiver extends BroadcastReceiver {
+              @Override
+              public void onReceive(Context context, Intent intent) {
+                  AlarmScheduler.rescheduleSaved(context);
+              }
+          }
+          """), encoding="utf-8")
+
+          main_activity = pkg_dir / "MainActivity.java"
+          java_code = textwrap.dedent("""\
+          package com.miqat.prayer;
+
+          import android.Manifest;
+          import android.content.ComponentCallbacks2;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.pm.PackageManager;
+          import android.content.res.Configuration;
+          import android.graphics.Color;
+          import android.media.AudioManager;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.os.PowerManager;
+          import android.provider.Settings;
           import android.view.View;
           import android.webkit.JavascriptInterface;
+          import androidx.core.app.ActivityCompat;
           import androidx.core.graphics.Insets;
           import androidx.core.view.ViewCompat;
           import androidx.core.view.WindowCompat;
@@ -83,8 +670,6 @@ jobs:
           import com.getcapacitor.BridgeActivity;
 
           public class MainActivity extends BridgeActivity {
-              private static final long[] THREE_PULSES = new long[]{0, 320, 180, 320, 180, 320};
-
               private void applySystemBarTheme() {
                   int nightMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
                   boolean isDark = nightMode == Configuration.UI_MODE_NIGHT_YES;
@@ -121,28 +706,53 @@ jobs:
 
                   @JavascriptInterface
                   public void vibrateThreeTimes() {
+                      AlarmReceiver.vibrateThreeTimes(MainActivity.this);
+                  }
+
+                  @JavascriptInterface
+                  public void scheduleAlarms(String alarmsJson) {
+                      AlarmScheduler.saveAndSchedule(MainActivity.this, alarmsJson);
+                  }
+
+                  @JavascriptInterface
+                  public void stopPlayback() {
+                      AlarmReceiver.stopActivePlayback(MainActivity.this);
+                  }
+
+                  @JavascriptInterface
+                  public boolean isIgnoringBatteryOptimizations() {
+                      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
                       try {
-                          Vibrator vibrator;
-                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                              VibratorManager vm = (VibratorManager) getSystemService(Context.VIBRATOR_MANAGER_SERVICE);
-                              vibrator = vm != null ? vm.getDefaultVibrator() : null;
-                          } else {
-                              vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
-                          }
-                          if (vibrator == null || !vibrator.hasVibrator()) return;
-                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                              VibrationEffect effect = VibrationEffect.createWaveform(THREE_PULSES, -1);
-                              VibrationAttributes attrs = new VibrationAttributes.Builder()
-                                  .setUsage(VibrationAttributes.USAGE_NOTIFICATION)
-                                  .build();
-                              vibrator.vibrate(effect, attrs);
-                          } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                              vibrator.vibrate(VibrationEffect.createWaveform(THREE_PULSES, -1));
-                          } else {
-                              vibrator.vibrate(THREE_PULSES, -1);
-                          }
-                      } catch (Exception ignored) {
+                          PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                          return pm == null || pm.isIgnoringBatteryOptimizations(getPackageName());
+                      } catch (Exception e) {
+                          return false;
                       }
+                  }
+
+                  @JavascriptInterface
+                  public void requestIgnoreBatteryOptimizations() {
+                      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return;
+                      runOnUiThread(() -> {
+                          try {
+                              PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                              if (pm != null && pm.isIgnoringBatteryOptimizations(getPackageName())) {
+                                  return;
+                              }
+                              Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+                              intent.setData(Uri.parse("package:" + getPackageName()));
+                              if (intent.resolveActivity(getPackageManager()) != null) {
+                                  startActivity(intent);
+                                  return;
+                              }
+                          } catch (Exception ignored) {
+                          }
+                          try {
+                              Intent fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                              startActivity(fallback);
+                          } catch (Exception ignored) {
+                          }
+                      });
                   }
               }
 
@@ -159,8 +769,42 @@ jobs:
                       v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
                       return WindowInsetsCompat.CONSUMED;
                   });
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                      if (ActivityCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                          != PackageManager.PERMISSION_GRANTED) {
+                          ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 101);
+                      }
+                  }
                   if (getBridge() != null && getBridge().getWebView() != null) {
                       getBridge().getWebView().addJavascriptInterface(new MiqatNativeInterface(), "MiqatNative");
+                  }
+              }
+
+              @Override
+              public void onStart() {
+                  super.onStart();
+                  if (getBridge() != null && getBridge().getWebView() != null) {
+                      getBridge().getWebView().resumeTimers();
+                  }
+              }
+
+              @Override
+              public void onStop() {
+                  if (getBridge() != null && getBridge().getWebView() != null) {
+                      getBridge().getWebView().pauseTimers();
+                  }
+                  super.onStop();
+              }
+
+              @Override
+              public void onTrimMemory(int level) {
+                  super.onTrimMemory(level);
+                  if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND
+                      && getBridge() != null && getBridge().getWebView() != null) {
+                      try {
+                          getBridge().getWebView().clearCache(false);
+                      } catch (Exception ignored) {
+                      }
                   }
               }
 

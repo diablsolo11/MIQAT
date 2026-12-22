@@ -1,7 +1,12 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Bell, Clock, Square, Volume2, VolumeX, X } from 'lucide-react';
 import { CALCULATION_METHODS } from '../data/cities';
 import { AUDIO_PRESETS, DUA_PRESETS } from '../lib/adhanAudio';
+import {
+  hasNativeBatteryControl,
+  isIgnoringBatteryOptimizations,
+  requestIgnoreBatteryOptimizations,
+} from '../lib/deviceBridge';
 import { PRAYER_LABELS, PRAYER_ORDER } from '../lib/prayerCalc';
 import type {
   AppSettings,
@@ -57,6 +62,22 @@ export function SettingsModal({
   onTestReminder,
 }: SettingsModalProps) {
   const [section, setSection] = useState<SettingsSection>('adhan');
+  const nativeBatteryAvailable = hasNativeBatteryControl();
+  const [batteryExempt, setBatteryExempt] = useState<boolean>(() =>
+    nativeBatteryAvailable ? isIgnoringBatteryOptimizations() : true
+  );
+
+  useEffect(() => {
+    if (!open || !nativeBatteryAvailable) return;
+    const refresh = () => setBatteryExempt(isIgnoringBatteryOptimizations());
+    refresh();
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [open, nativeBatteryAvailable]);
 
   if (!open) return null;
 
@@ -584,6 +605,32 @@ export function SettingsModal({
                   </div>
                 )}
               </section>
+
+              {nativeBatteryAvailable && (
+                <section className="pt-5 border-t border-[#f0eee9] dark:border-[#1d2732]">
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <div className="text-sm font-medium">العمل أثناء توفير الطاقة</div>
+                      <div className="text-xs text-[#64726d] dark:text-[#91a0ac]">
+                        {batteryExempt
+                          ? 'التطبيق مستثنى من تقييد البطارية ويعمل حتى أثناء وضع توفير الطاقة'
+                          : 'اسمح للتطبيق بتجاوز توفير الطاقة لضمان الأذان والتنبيهات بدون انقطاع'}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => requestIgnoreBatteryOptimizations()}
+                      className={`px-3.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                        batteryExempt
+                          ? 'bg-[#0f5c4d]/12 text-[#0f5c4d] dark:bg-[#2ea88e]/18 dark:text-[#66d9be]'
+                          : 'bg-[#0f5c4d] text-white dark:bg-[#22856f]'
+                      }`}
+                    >
+                      {batteryExempt ? 'مفعّل' : 'تفعيل'}
+                    </button>
+                  </div>
+                </section>
+              )}
             </div>
           )}
         </div>

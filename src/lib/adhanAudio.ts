@@ -58,15 +58,22 @@ export const AUDIO_PRESETS: AudioPreset[] = [
 
 let activeAudioEl: HTMLAudioElement | null = null;
 
+function releaseAudioElement(audio: HTMLAudioElement): void {
+  try {
+    audio.pause();
+    audio.currentTime = 0;
+    audio.removeAttribute('src');
+    audio.load();
+  } catch {
+    // ignore
+  }
+}
+
 export function stopAdhanPlayback(): void {
   if (activeAudioEl) {
-    try {
-      activeAudioEl.pause();
-      activeAudioEl.currentTime = 0;
-    } catch {
-      // ignore
-    }
+    const el = activeAudioEl;
     activeAudioEl = null;
+    releaseAudioElement(el);
   }
 }
 
@@ -94,14 +101,16 @@ export async function playAdhanAudio(
       if (failed || activeAudioEl !== audio) return;
       failed = true;
       activeAudioEl = null;
+      releaseAudioElement(audio);
       onError?.();
     };
 
     audio.addEventListener('error', handleFailure, { once: true });
     audio.addEventListener('ended', () => {
       if (activeAudioEl === audio) activeAudioEl = null;
+      releaseAudioElement(audio);
       onEnded?.();
-    });
+    }, { once: true });
 
     await audio.play();
     return true;
@@ -148,6 +157,22 @@ const PRE_PRAYER_AUDIO: Record<ObligatoryPrayerKey, string> = {
   Isha: '/audio/pre_isha_final.mp3',
 };
 
+export const IQAMAH_AUDIO_PATH = '/audio/iqamah_makkah.mp3';
+
+export function getAdhanAudioPath(presetId: AudioPresetId, isFajr: boolean): string {
+  const preset = AUDIO_PRESETS.find((p) => p.id === presetId) ?? AUDIO_PRESETS[0];
+  return isFajr && preset.fajrUrl ? preset.fajrUrl : preset.url;
+}
+
+export function getPrePrayerAudioPath(prayerKey: ObligatoryPrayerKey): string {
+  return PRE_PRAYER_AUDIO[prayerKey];
+}
+
+export function getDuaAudioPath(duaPresetId: DuaPresetId): string {
+  const dua = DUA_PRESETS.find((d) => d.id === duaPresetId) ?? DUA_PRESETS[0];
+  return dua.url;
+}
+
 /** Play recorded audio for prayer-specific pre-prayer reminders, selectable Dua after Adhan, or Makkah Iqamah. */
 export async function playReminderSignal(
   kind: 'pre' | 'dua' | 'iqamah',
@@ -157,13 +182,12 @@ export async function playReminderSignal(
   duaPresetId: DuaPresetId = 'classic'
 ): Promise<void> {
   stopAdhanPlayback();
-  const duaPreset = DUA_PRESETS.find((d) => d.id === duaPresetId) ?? DUA_PRESETS[0];
   const src =
     kind === 'pre'
-      ? PRE_PRAYER_AUDIO[prayerKey]
+      ? getPrePrayerAudioPath(prayerKey)
       : kind === 'dua'
-      ? duaPreset.url
-      : '/audio/iqamah_makkah.mp3';
+      ? getDuaAudioPath(duaPresetId)
+      : IQAMAH_AUDIO_PATH;
   try {
     const audio = new Audio(src);
     audio.volume = Math.max(0.1, Math.min(1, volume));
@@ -171,11 +195,21 @@ export async function playReminderSignal(
     activeAudioEl = audio;
     audio.addEventListener('ended', () => {
       if (activeAudioEl === audio) activeAudioEl = null;
+      releaseAudioElement(audio);
       onEnded?.();
-    });
+    }, { once: true });
+    audio.addEventListener('error', () => {
+      if (activeAudioEl === audio) activeAudioEl = null;
+      releaseAudioElement(audio);
+      onEnded?.();
+    }, { once: true });
     await audio.play();
   } catch {
-    if (activeAudioEl) activeAudioEl = null;
+    if (activeAudioEl) {
+      const el = activeAudioEl;
+      activeAudioEl = null;
+      releaseAudioElement(el);
+    }
     onEnded?.();
   }
 }

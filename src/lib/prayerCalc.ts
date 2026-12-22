@@ -74,10 +74,12 @@ export function getCardinalDirectionAr(deg: number): string {
   return dirs[idx];
 }
 
-/** Get timezone offset in hours (e.g. Africa/Algiers = +1) for a specific date and IANA timezone. */
-export function getTimezoneOffsetHours(timezone: string, date: Date): number {
-  try {
-    const dtf = new Intl.DateTimeFormat('en-US', {
+const WALL_CLOCK_DTF_CACHE = new Map<string, Intl.DateTimeFormat>();
+
+function getWallClockFormatter(timezone: string): Intl.DateTimeFormat {
+  let dtf = WALL_CLOCK_DTF_CACHE.get(timezone);
+  if (!dtf) {
+    dtf = new Intl.DateTimeFormat('en-US', {
       timeZone: timezone,
       year: 'numeric',
       month: '2-digit',
@@ -87,10 +89,44 @@ export function getTimezoneOffsetHours(timezone: string, date: Date): number {
       second: '2-digit',
       hour12: false,
     });
-    const parts = dtf.formatToParts(date);
-    const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
-    const hour = get('hour') === 24 ? 0 : get('hour');
-    const asUtc = Date.UTC(get('year'), get('month') - 1, get('day'), hour, get('minute'), get('second'));
+    WALL_CLOCK_DTF_CACHE.set(timezone, dtf);
+  }
+  return dtf;
+}
+
+function extractWallClockNumbers(parts: Intl.DateTimeFormatPart[]) {
+  let year = 0;
+  let month = 0;
+  let day = 0;
+  let hour = 0;
+  let minute = 0;
+  let second = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i];
+    if (p.type === 'year') year = Number(p.value);
+    else if (p.type === 'month') month = Number(p.value);
+    else if (p.type === 'day') day = Number(p.value);
+    else if (p.type === 'hour') hour = Number(p.value);
+    else if (p.type === 'minute') minute = Number(p.value);
+    else if (p.type === 'second') second = Number(p.value);
+  }
+  return {
+    year,
+    month,
+    day,
+    hour: hour === 24 ? 0 : hour,
+    minute,
+    second,
+  };
+}
+
+/** Get timezone offset in hours (e.g. Africa/Algiers = +1) for a specific date and IANA timezone. */
+export function getTimezoneOffsetHours(timezone: string, date: Date): number {
+  try {
+    const { year, month, day, hour, minute, second } = extractWallClockNumbers(
+      getWallClockFormatter(timezone).formatToParts(date)
+    );
+    const asUtc = Date.UTC(year, month - 1, day, hour, minute, second);
     return Math.round((asUtc - date.getTime()) / 60000) / 60;
   } catch {
     return -date.getTimezoneOffset() / 60;
@@ -100,24 +136,9 @@ export function getTimezoneOffsetHours(timezone: string, date: Date): number {
 /** Get current local wall-clock parts inside a given IANA timezone. */
 export function getCityNowParts(timezone: string, now: Date) {
   try {
-    const dtf = new Intl.DateTimeFormat('en-US', {
-      timeZone: timezone,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-      hour12: false,
-    });
-    const parts = dtf.formatToParts(now);
-    const get = (t: string) => Number(parts.find((p) => p.type === t)?.value ?? 0);
-    const hour = get('hour') === 24 ? 0 : get('hour');
-    const minute = get('minute');
-    const second = get('second');
-    const year = get('year');
-    const month = get('month');
-    const day = get('day');
+    const { year, month, day, hour, minute, second } = extractWallClockNumbers(
+      getWallClockFormatter(timezone).formatToParts(now)
+    );
     const dateKey = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     return {
       year,
