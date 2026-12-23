@@ -1,4 +1,4 @@
-import type { AudioPresetId, DuaPresetId, ObligatoryPrayerKey } from '../types';
+import type { AudioPresetId, DuaPresetId, IqamahPresetId, ObligatoryPrayerKey } from '../types';
 
 export interface AudioPreset {
   id: AudioPresetId;
@@ -20,20 +20,23 @@ export const AUDIO_PRESETS: AudioPreset[] = [
   {
     id: 'surayhi',
     labelAr: 'أذان الشيخ عبد المجيد السريحي',
-    subtitleAr: 'تسجيل كامل وبداية واضحة · يعمل دون إنترنت',
+    subtitleAr: 'أذان عادي، وللفجر «الصلاة خير من النوم» تلقائياً',
     url: '/audio/surayhi_nas.mp3',
+    fajrUrl: '/audio/surayhi_fajr.mp3',
   },
   {
     id: 'makkah',
     labelAr: 'أذان المسجد الحرام (مكة)',
-    subtitleAr: 'الشيخ يونس خوجة · تسجيل كامل يعمل دون إنترنت',
+    subtitleAr: 'الشيخ يونس خوجة · وللفجر «الصلاة خير من النوم» تلقائياً',
     url: '/audio/makkah.mp3',
+    fajrUrl: '/audio/makkah_fajr.mp3',
   },
   {
     id: 'madinah',
     labelAr: 'أذان المسجد النبوي (المدينة)',
-    subtitleAr: 'الشيخ سريحي · تسجيل كامل يعمل دون إنترنت',
+    subtitleAr: 'الشيخ سريحي · وللفجر «الصلاة خير من النوم» تلقائياً',
     url: '/audio/madinah.mp3',
+    fajrUrl: '/audio/madinah_fajr.mp3',
   },
   {
     id: 'alafasy',
@@ -45,20 +48,22 @@ export const AUDIO_PRESETS: AudioPreset[] = [
   {
     id: 'qatami',
     labelAr: 'أذان الشيخ ناصر القطامي',
-    subtitleAr: 'تسجيل كامل يعمل دون إنترنت',
+    subtitleAr: 'أذان عادي، وللفجر «الصلاة خير من النوم» تلقائياً',
     url: '/audio/qatami.mp3',
+    fajrUrl: '/audio/qatami_fajr.mp3',
   },
   {
     id: 'slimane',
     labelAr: 'أذان مختار حاج سليمان',
-    subtitleAr: 'تسجيل كامل يعمل دون إنترنت',
+    subtitleAr: 'أذان عادي فقط (لا يتوفر تسجيل فجر للمؤذن) · دون إنترنت',
     url: '/audio/slimane.mp3',
   },
   {
     id: 'qassas',
     labelAr: 'أذان الشيخ محمد بن مروان القصاص',
-    subtitleAr: 'المسجد النبوي الشريف · تسجيل كامل يعمل دون إنترنت',
+    subtitleAr: 'المسجد النبوي · وللفجر «الصلاة خير من النوم» تلقائياً',
     url: '/audio/qassas.mp3',
+    fajrUrl: '/audio/qassas_fajr.mp3',
   },
 ];
 
@@ -279,6 +284,46 @@ const PRE_PRAYER_AUDIO: Record<ObligatoryPrayerKey, string> = {
   Isha: '/audio/pre_isha_final.mp3',
 };
 
+export interface IqamahPreset {
+  id: IqamahPresetId;
+  labelAr: string;
+  subtitleAr: string;
+  url: string;
+}
+
+export const IQAMAH_PRESETS: IqamahPreset[] = [
+  {
+    id: 'makkah',
+    labelAr: 'إقامة المسجد الحرام (الشيخ فاروق حضراوي)',
+    subtitleAr: 'الافتراضي · تسجيل نقي يعمل دون إنترنت',
+    url: '/audio/iqamah_makkah.mp3',
+  },
+  {
+    id: 'dughairi',
+    labelAr: 'إقامة الشيخ حمد الدغريري',
+    subtitleAr: 'المسجد الحرام · تسجيل واضح يعمل دون إنترنت',
+    url: '/audio/iqamah_dughairi.mp3',
+  },
+  {
+    id: 'surayhi',
+    labelAr: 'إقامة الشيخ عبد المجيد بن سلامة السريحي',
+    subtitleAr: 'المسجد النبوي الشريف · تسجيل واضح يعمل دون إنترنت',
+    url: '/audio/iqamah_surayhi.mp3',
+  },
+  {
+    id: 'qassas',
+    labelAr: 'إقامة الشيخ محمد بن مروان القصاص',
+    subtitleAr: 'المسجد النبوي الشريف · تسجيل واضح يعمل دون إنترنت',
+    url: '/audio/iqamah_qassas.mp3',
+  },
+  {
+    id: 'dosari',
+    labelAr: 'إقامة الشيخ ياسر الدوسري',
+    subtitleAr: 'إقامة صافية دون تلاوة · يعمل دون إنترنت',
+    url: '/audio/iqamah_dosari.mp3',
+  },
+];
+
 export const IQAMAH_AUDIO_PATH = '/audio/iqamah_makkah.mp3';
 
 export function getAdhanAudioPath(presetId: AudioPresetId, isFajr: boolean): string {
@@ -295,14 +340,25 @@ export function getDuaAudioPath(duaPresetId: DuaPresetId): string {
   return dua.url;
 }
 
-/** Play recorded audio for prayer-specific pre-prayer reminders, selectable Dua after Adhan, or Makkah Iqamah. */
+export function getIqamahAudioPath(iqamahPresetId: IqamahPresetId = 'makkah'): string {
+  const preset = IQAMAH_PRESETS.find((p) => p.id === iqamahPresetId) ?? IQAMAH_PRESETS[0];
+  return preset.url;
+}
+
+export function getIqamahLabelAr(iqamahPresetId: IqamahPresetId = 'makkah'): string {
+  const preset = IQAMAH_PRESETS.find((p) => p.id === iqamahPresetId) ?? IQAMAH_PRESETS[0];
+  return preset.labelAr;
+}
+
+/** Play recorded audio for prayer-specific pre-prayer reminders, selectable Dua after Adhan, or selectable Iqamah. */
 export async function playReminderSignal(
   kind: 'pre' | 'dua' | 'iqamah',
   volume = 0.9,
   onEnded?: () => void,
   prayerKey: ObligatoryPrayerKey = 'Fajr',
   duaPresetId: DuaPresetId = 'classic',
-  onProgress?: (currentSec: number, durationSec: number) => void
+  onProgress?: (currentSec: number, durationSec: number) => void,
+  iqamahPresetId: IqamahPresetId = 'makkah'
 ): Promise<void> {
   const mySeq = ++playbackSeq;
   await stopCurrentForSwitch();
@@ -313,7 +369,7 @@ export async function playReminderSignal(
       ? getPrePrayerAudioPath(prayerKey)
       : kind === 'dua'
       ? getDuaAudioPath(duaPresetId)
-      : IQAMAH_AUDIO_PATH;
+      : getIqamahAudioPath(iqamahPresetId);
   try {
     const targetVol = Math.max(0.1, Math.min(1, volume));
     const audio = new Audio(src);

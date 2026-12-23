@@ -1,7 +1,21 @@
-import type { AudioPresetId, DuaPresetId } from '../types';
+import type { AudioPresetId, DuaPresetId, IqamahPresetId } from '../types';
 
 export const REGULAR_ADHAN_PHRASES: string[] = [
   'اللَّهُ أَكْبَرُ، اللَّهُ أَكْبَرُ',
+  'اللَّهُ أَكْبَرُ، اللَّهُ أَكْبَرُ',
+  'أَشْهَدُ أَنْ لَا إِلَهَ إِلَّا اللَّهُ',
+  'أَشْهَدُ أَنْ لَا إِلَهَ إِلَّا اللَّهُ',
+  'أَشْهَدُ أَنَّ مُحَمَّدًا رَسُولُ اللَّهِ',
+  'أَشْهَدُ أَنَّ مُحَمَّدًا رَسُولُ اللَّهِ',
+  'حَيَّ عَلَى الصَّلَاةِ',
+  'حَيَّ عَلَى الصَّلَاةِ',
+  'حَيَّ عَلَى الْفَلَاحِ',
+  'حَيَّ عَلَى الْفَلَاحِ',
+  'اللَّهُ أَكْبَرُ، اللَّهُ أَكْبَرُ',
+  'لَا إِلَهَ إِلَّا اللَّهُ',
+];
+
+export const QASSAS_ADHAN_PHRASES: string[] = [
   'اللَّهُ أَكْبَرُ، اللَّهُ أَكْبَرُ',
   'أَشْهَدُ أَنْ لَا إِلَهَ إِلَّا اللَّهُ',
   'أَشْهَدُ أَنْ لَا إِلَهَ إِلَّا اللَّهُ',
@@ -86,12 +100,17 @@ export const REGULAR_ADHAN_STARTS: Record<AudioPresetId, number[]> = {
   madinah: [1.4, 23.0, 41.7, 65.4, 88.7, 108.8, 125.6, 144.5, 161.5, 171.2, 182.0, 188.9],
   qatami: [0.65, 14.55, 27.95, 38.95, 48.75, 59.55, 68.45, 78.55, 89.85, 99.15, 110.75, 120.35],
   slimane: [0.75, 18.25, 33.95, 51.55, 69.45, 90.25, 107.15, 125.65, 142.55, 161.25, 179.25, 187.15],
-  qassas: [1.69, 18.79, 35.3, 56.04, 74.15, 93.71, 115.88, 136.87, 158.81, 177.07, 197.53, 212.95],
+  qassas: [0.65, 22.75, 47.35, 68.05, 91.6, 112.95, 134.1, 154.3, 176.15, 195.0, 211.95],
 };
 
 export const FAJR_ADHAN_STARTS: Partial<Record<AudioPresetId, number[]>> = {
   dosari: [1.25, 18.65, 37.05, 52.65, 69.85, 82.95, 96.65, 106.65, 116.35, 124.65, 135.45, 147.45, 158.65, 167.95],
   alafasy: [1.35, 6.55, 21.35, 36.05, 52.35, 68.25, 81.85, 94.65, 106.05, 117.25, 129.65, 141.75, 158.15, 170.65],
+  surayhi: [0.9, 15.05, 27.75, 40.0, 54.4, 71.35, 86.55, 101.4, 117.95, 133.35, 147.45, 161.4, 176.3, 189.25],
+  makkah: [0.65, 16.25, 30.5, 51.4, 73.0, 95.0, 115.9, 134.45, 155.4, 173.1, 190.25, 202.1, 220.25, 231.9],
+  madinah: [0.7, 20.35, 45.9, 69.75, 93.3, 117.1, 141.85, 165.7, 189.85, 211.95, 233.4, 253.9, 272.9, 287.4],
+  qatami: [0.95, 18.3, 36.65, 52.2, 70.1, 82.5, 96.4, 106.5, 116.0, 124.4, 135.0, 146.6, 161.4, 167.4],
+  qassas: [0.95, 21.95, 45.45, 69.9, 93.2, 115.65, 140.7, 164.6, 189.2, 211.7, 236.15, 256.9, 272.65, 289.7],
 };
 
 /** Exact phrase start times measured directly from acoustic silence boundaries in each Dua MP3. */
@@ -118,7 +137,56 @@ export const ADHAN_DURATIONS_SEC: Record<AudioPresetId, number> = {
   madinah: 208,
   qatami: 133,
   slimane: 196,
-  qassas: 232,
+  qassas: 229,
+};
+
+export const FAJR_ADHAN_DURATIONS_SEC: Partial<Record<AudioPresetId, number>> = {
+  dosari: 185,
+  alafasy: 189,
+  surayhi: 201,
+  makkah: 249,
+  madinah: 304,
+  qatami: 185,
+  qassas: 308,
+};
+
+export const IQAMAH_PHRASES: string[] = [
+  'اللَّهُ أَكْبَرُ، اللَّهُ أَكْبَرُ',
+  'أَشْهَدُ أَنْ لَا إِلَهَ إِلَّا اللَّهُ',
+  'أَشْهَدُ أَنَّ مُحَمَّدًا رَسُولُ اللَّهِ',
+  'حَيَّ عَلَى الصَّلَاةِ',
+  'حَيَّ عَلَى الْفَلَاحِ',
+  'قَدْ قَامَتِ الصَّلَاةُ',
+  'قَدْ قَامَتِ الصَّلَاةُ',
+  'اللَّهُ أَكْبَرُ، اللَّهُ أَكْبَرُ، لَا إِلَهَ إِلَّا اللَّهُ',
+];
+
+export const QASSAS_IQAMAH_PHRASES: string[] = [
+  'اللَّهُ أَكْبَرُ، اللَّهُ أَكْبَرُ',
+  'أَشْهَدُ أَنْ لَا إِلَهَ إِلَّا اللَّهُ',
+  'أَشْهَدُ أَنَّ مُحَمَّدًا رَسُولُ اللَّهِ',
+  'حَيَّ عَلَى الصَّلَاةِ',
+  'حَيَّ عَلَى الْفَلَاحِ',
+  'قَدْ قَامَتِ الصَّلَاةُ',
+  'قَدْ قَامَتِ الصَّلَاةُ',
+  'اللَّهُ أَكْبَرُ، اللَّهُ أَكْبَرُ',
+  'لَا إِلَهَ إِلَّا اللَّهُ',
+];
+
+export const IQAMAH_STARTS: Record<IqamahPresetId, number[]> = {
+  makkah: [0.75, 5.72, 12.16, 18.69, 25.13, 28.97, 32.89, 38.02],
+  dughairi: [0.5, 4.4, 10.22, 16.37, 22.91, 28.89, 34.49, 38.5],
+  surayhi: [0.5, 5.0, 10.0, 15.5, 21.85, 27.8, 31.3, 34.4],
+  qassas: [0.65, 7.85, 15.6, 23.1, 27.08, 29.7, 34.7, 40.8, 45.25],
+  dosari: [0.55, 5.05, 10.25, 16.65, 22.15, 27.75, 30.05, 33.35],
+};
+
+export const IQAMAH_DURATIONS_SEC: Record<IqamahPresetId, number> = {
+  makkah: 45.5,
+  dughairi: 41.9,
+  surayhi: 37.5,
+  qassas: 54.2,
+  dosari: 38.3,
 };
 
 const VOICE_SYNC_LAG_SEC = 0.45;
@@ -130,7 +198,11 @@ export function getAdhanPhraseAtTime(
   currentSec: number
 ): { phrases: string[]; index: number } {
   const fajrStarts = isFajr ? FAJR_ADHAN_STARTS[presetId] : undefined;
-  const phrases = fajrStarts ? FAJR_ADHAN_PHRASES : REGULAR_ADHAN_PHRASES;
+  const phrases = fajrStarts
+    ? FAJR_ADHAN_PHRASES
+    : presetId === 'qassas'
+    ? QASSAS_ADHAN_PHRASES
+    : REGULAR_ADHAN_PHRASES;
   const starts = fajrStarts ?? REGULAR_ADHAN_STARTS[presetId] ?? REGULAR_ADHAN_STARTS.dosari;
 
   const adjustedSec = Math.max(0, currentSec - VOICE_SYNC_LAG_SEC);
@@ -142,7 +214,7 @@ export function getAdhanPhraseAtTime(
       break;
     }
   }
-  return { phrases, index: active };
+  return { phrases, index: Math.min(active, phrases.length - 1) };
 }
 
 export function getDuaPhraseAtTime(
@@ -151,6 +223,24 @@ export function getDuaPhraseAtTime(
 ): { phrases: string[]; index: number } {
   const phrases = DUA_PHRASES_BY_PRESET[duaPresetId] ?? DUA_CLASSIC_PHRASES;
   const starts = DUA_STARTS[duaPresetId] ?? DUA_STARTS.classic;
+  const adjustedSec = Math.max(0, currentSec - DUA_SYNC_LAG_SEC);
+  let active = 0;
+  for (let i = 0; i < starts.length; i++) {
+    if (adjustedSec >= starts[i]) {
+      active = i;
+    } else {
+      break;
+    }
+  }
+  return { phrases, index: Math.min(active, phrases.length - 1) };
+}
+
+export function getIqamahPhraseAtTime(
+  iqamahPresetId: IqamahPresetId,
+  currentSec: number
+): { phrases: string[]; index: number } {
+  const phrases = iqamahPresetId === 'qassas' ? QASSAS_IQAMAH_PHRASES : IQAMAH_PHRASES;
+  const starts = IQAMAH_STARTS[iqamahPresetId] ?? IQAMAH_STARTS.makkah;
   const adjustedSec = Math.max(0, currentSec - DUA_SYNC_LAG_SEC);
   let active = 0;
   for (let i = 0; i < starts.length; i++) {

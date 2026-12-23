@@ -13,15 +13,26 @@ import { QiblaView } from './components/QiblaView';
 import { SettingsModal } from './components/SettingsModal';
 import { SplashScreen } from './components/SplashScreen';
 import { WhatsNewModal } from './components/WhatsNewModal';
-import { ADHAN_DURATIONS_SEC, DUA_DURATIONS_SEC } from './data/adhanTimings';
+import {
+  ADHAN_DURATIONS_SEC,
+  DUA_DURATIONS_SEC,
+  FAJR_ADHAN_DURATIONS_SEC,
+  IQAMAH_DURATIONS_SEC,
+} from './data/adhanTimings';
 import { APP_VERSION } from './data/changelog';
-import { DEFAULT_CITY, getRegionalIqamahDelays } from './data/cities';
+import {
+  DEFAULT_CITY,
+  getRegionalFirstAdhanDelays,
+  getRegionalIqamahDelays,
+} from './data/cities';
 import {
   AUDIO_PRESETS,
   DUA_PRESETS,
-  IQAMAH_AUDIO_PATH,
+  IQAMAH_PRESETS,
   getAdhanAudioPath,
   getDuaAudioPath,
+  getIqamahAudioPath,
+  getIqamahLabelAr,
   getPrePrayerAudioPath,
   playAdhanAudio,
   playReminderSignal,
@@ -71,6 +82,7 @@ import type {
   AudioPresetId,
   CityLocation,
   DuaPresetId,
+  IqamahPresetId,
   ObligatoryPrayerKey,
   PrayerKey,
   PrayerSchedule,
@@ -82,6 +94,8 @@ const STORAGE_SETTINGS = 'miqat_settings_v3';
 const STORAGE_PERMS_ACK = 'miqat_permissions_intro_v1';
 const STORAGE_LAST_SEEN_VERSION = 'miqat_last_seen_version';
 
+const DEFAULT_FIRST_ADHAN = getRegionalFirstAdhanDelays(DEFAULT_CITY);
+
 const DEFAULT_SETTINGS: AppSettings = {
   methodId: 19, // وزارة الشؤون الدينية والأوقاف - الجزائر
   asrSchool: 0,
@@ -92,12 +106,13 @@ const DEFAULT_SETTINGS: AppSettings = {
   fajrAlarmEnabled: false,
   fajrAlarmMinutesBefore: 45,
   fajrFirstAdhanEnabled: false,
-  fajrFirstAdhanMinutesBefore: 20,
+  fajrFirstAdhanMinutesBefore: DEFAULT_FIRST_ADHAN.fajrFirst,
   jumuahFirstAdhanEnabled: false,
-  jumuahFirstAdhanMinutesBefore: 30,
+  jumuahFirstAdhanMinutesBefore: DEFAULT_FIRST_ADHAN.jumuahFirst,
   duaAfterAdhanEnabled: true,
   duaPreset: 'classic',
   iqamahEnabled: true,
+  iqamahPreset: 'makkah',
   iqamahDelays: getRegionalIqamahDelays(DEFAULT_CITY),
   alerts: {
     Fajr: 'adhan',
@@ -153,9 +168,14 @@ export default function App() {
   const [city, setCity] = useState<CityLocation>(() => readJson(STORAGE_CITY, DEFAULT_CITY));
   const [settings, setSettings] = useState<AppSettings>(() => {
     const saved = readJson<Partial<AppSettings>>(STORAGE_SETTINGS, {});
+    const normalizedPreset: AudioPresetId =
+      (saved.audioPreset as string) === 'qassas2'
+        ? 'qassas'
+        : saved.audioPreset ?? DEFAULT_SETTINGS.audioPreset;
     return {
       ...DEFAULT_SETTINGS,
       ...saved,
+      audioPreset: normalizedPreset,
       timeFormat: '24h',
       prePrayerEnabled: true,
       duaAfterAdhanEnabled: true,
@@ -239,10 +259,13 @@ export default function App() {
   }, [settings]);
 
   const handleSelectCity = useCallback((nextCity: CityLocation) => {
+    const firstAdhan = getRegionalFirstAdhanDelays(nextCity);
     setCity(nextCity);
     setSettings((prev) => ({
       ...prev,
       iqamahDelays: getRegionalIqamahDelays(nextCity),
+      fajrFirstAdhanMinutesBefore: firstAdhan.fajrFirst,
+      jumuahFirstAdhanMinutesBefore: firstAdhan.jumuahFirst,
     }));
     setLocationNotice(null);
     try {
@@ -258,10 +281,13 @@ export default function App() {
     try {
       const { lat, lng } = await getCurrentCoords();
       const detected = await resolveLocationFromCoords(lat, lng);
+      const firstAdhan = getRegionalFirstAdhanDelays(detected);
       setCity(detected);
       setSettings((prev) => ({
         ...prev,
         iqamahDelays: getRegionalIqamahDelays(detected),
+        fajrFirstAdhanMinutesBefore: firstAdhan.fajrFirst,
+        jumuahFirstAdhanMinutesBefore: firstAdhan.jumuahFirst,
       }));
       try {
         localStorage.setItem(STORAGE_CITY, JSON.stringify(detected));
@@ -716,13 +742,18 @@ export default function App() {
             const iqamahMs = adhanMs + delayMin * 60000;
             if (iqamahMs > nowMs + 5000) {
               const iqamahTime = applyMinuteOffset(baseTime, delayMin);
+              const formattedIqamah = formatTimeDisplay(iqamahTime, settings.timeFormat);
               alarms.push({
                 id: 1000 + dayIdx * 100 + pIdx * 10 + 3,
                 triggerAtMs: iqamahMs,
                 kind: 'iqamah',
                 title: `حان الآن وقت إقامة صلاة ${PRAYER_LABELS[key]}`,
-                body: `${city.nameAr} · ${formatTimeDisplay(iqamahTime, settings.timeFormat)}`,
-                audioAsset: toAndroidAssetPath(IQAMAH_AUDIO_PATH),
+                body: `${city.nameAr} · ${formattedIqamah}`,
+                audioAsset: toAndroidAssetPath(getIqamahAudioPath(settings.iqamahPreset)),
+                prayerLabel: PRAYER_LABELS[key],
+                timeHHMM: formattedIqamah,
+                cityLabel: city.nameAr,
+                muezzinLabel: getIqamahLabelAr(settings.iqamahPreset),
               });
             }
           }
@@ -863,6 +894,7 @@ export default function App() {
     settings.jumuahFirstAdhanEnabled,
     settings.jumuahFirstAdhanMinutesBefore,
     settings.iqamahEnabled,
+    settings.iqamahPreset,
     settings.iqamahDelays,
     settings.timeFormat,
   ]);
@@ -941,7 +973,10 @@ export default function App() {
         setIsPlayingAudio(false);
         setActiveAdhanBanner(`${label} · اهتزاز فقط`);
         const isObligatory = key !== 'Sunrise';
-        const adhanDurSec = ADHAN_DURATIONS_SEC[settings.audioPreset] ?? 185;
+        const adhanDurSec =
+          (key === 'Fajr' ? FAJR_ADHAN_DURATIONS_SEC[settings.audioPreset] : undefined) ??
+          ADHAN_DURATIONS_SEC[settings.audioPreset] ??
+          185;
         const duaDurSec = DUA_DURATIONS_SEC[settings.duaPreset] ?? 25;
         const startMs = Date.now();
         let phase: 'adhan' | 'dua' = 'adhan';
@@ -1109,22 +1144,89 @@ export default function App() {
         triggeredEventsRef.current.add(triggerId);
 
         const label = `حان الآن وقت إقامة صلاة ${PRAYER_LABELS[key]}`;
+        const iqamahLabel = getIqamahLabelAr(settings.iqamahPreset);
         triggerReminderVibration();
         setAudioNotice(null);
 
         if (isSilentOrVibrate()) {
+          if (silentOverlayTimerRef.current !== null) {
+            window.clearInterval(silentOverlayTimerRef.current);
+            silentOverlayTimerRef.current = null;
+          }
+          clearSilentBannerTimer();
           setIsPlayingAudio(false);
-          showTransientBanner(`${label} · اهتزاز فقط`);
+          setActiveAdhanBanner(`${label} · اهتزاز فقط`);
+          const iqDurSec = IQAMAH_DURATIONS_SEC[settings.iqamahPreset] ?? 42;
+          const startMs = Date.now();
+          setAdhanOverlay({
+            prayerLabel: PRAYER_LABELS[key],
+            timeHHMM: formatTimeDisplay(iqamahHHMM, settings.timeFormat),
+            cityLabel: city.nameAr,
+            muezzinLabel: iqamahLabel,
+            presetId: settings.audioPreset,
+            iqamahPresetId: settings.iqamahPreset,
+            isFajr: false,
+            phase: 'iqamah',
+            progress: 0,
+            currentSec: 0,
+            silentMode: true,
+          });
+          silentOverlayTimerRef.current = window.setInterval(() => {
+            const elapsed = (Date.now() - startMs) / 1000;
+            if (elapsed >= iqDurSec) {
+              if (silentOverlayTimerRef.current !== null) {
+                window.clearInterval(silentOverlayTimerRef.current);
+                silentOverlayTimerRef.current = null;
+              }
+              setActiveAdhanBanner(null);
+              setAdhanOverlay(null);
+              return;
+            }
+            setAdhanOverlay((prev) =>
+              prev && prev.phase === 'iqamah'
+                ? { ...prev, progress: Math.min(1, elapsed / iqDurSec), currentSec: elapsed }
+                : prev
+            );
+          }, 250);
           return;
         }
 
         clearSilentBannerTimer();
         setIsPlayingAudio(true);
         setActiveAdhanBanner(label);
-        void playReminderSignal('iqamah', 1, () => {
-          setIsPlayingAudio(false);
-          setActiveAdhanBanner(null);
+        setAdhanOverlay({
+          prayerLabel: PRAYER_LABELS[key],
+          timeHHMM: formatTimeDisplay(iqamahHHMM, settings.timeFormat),
+          cityLabel: city.nameAr,
+          muezzinLabel: iqamahLabel,
+          presetId: settings.audioPreset,
+          iqamahPresetId: settings.iqamahPreset,
+          isFajr: false,
+          phase: 'iqamah',
+          progress: 0,
+          currentSec: 0,
         });
+        void playReminderSignal(
+          'iqamah',
+          1,
+          () => {
+            setIsPlayingAudio(false);
+            setActiveAdhanBanner(null);
+            setAdhanOverlay(null);
+          },
+          key,
+          settings.duaPreset,
+          (cur, dur) => {
+            if (dur > 0) {
+              setAdhanOverlay((prev) =>
+                prev && prev.phase === 'iqamah'
+                  ? { ...prev, progress: cur / dur, currentSec: cur }
+                  : prev
+              );
+            }
+          },
+          settings.iqamahPreset
+        );
       });
     }
 
@@ -1253,6 +1355,7 @@ export default function App() {
     settings.duaAfterAdhanEnabled,
     settings.duaPreset,
     settings.iqamahEnabled,
+    settings.iqamahPreset,
     settings.iqamahDelays,
     settings.timeFormat,
     city.nameAr,
@@ -1331,9 +1434,67 @@ export default function App() {
     ]
   );
 
+  const handlePreviewIqamah = useCallback(
+    (iqamahId: IqamahPresetId) => {
+      const iq = IQAMAH_PRESETS.find((item) => item.id === iqamahId) ?? IQAMAH_PRESETS[0];
+      const sampleKey: PrayerKey = nextPrayer.key === 'Sunrise' ? 'Dhuhr' : nextPrayer.key;
+      clearSilentBannerTimer();
+      setIsPlayingAudio(true);
+      setAudioNotice(null);
+      setActiveAdhanBanner(iq.labelAr);
+      setAdhanOverlay({
+        prayerLabel: PRAYER_LABELS[sampleKey],
+        timeHHMM: formatTimeDisplay(nextPrayer.timeHHMM, settings.timeFormat),
+        cityLabel: city.nameAr,
+        muezzinLabel: iq.labelAr,
+        presetId: settings.audioPreset,
+        iqamahPresetId: iqamahId,
+        isFajr: false,
+        phase: 'iqamah',
+        progress: 0,
+        currentSec: 0,
+      });
+      void playReminderSignal(
+        'iqamah',
+        1,
+        () => {
+          setIsPlayingAudio(false);
+          setActiveAdhanBanner(null);
+          setAdhanOverlay(null);
+        },
+        'Fajr',
+        settings.duaPreset,
+        (cur, dur) => {
+          if (dur > 0) {
+            setAdhanOverlay((prev) =>
+              prev && prev.phase === 'iqamah'
+                ? { ...prev, progress: cur / dur, currentSec: cur }
+                : prev
+            );
+          }
+        },
+        iqamahId
+      );
+    },
+    [
+      clearSilentBannerTimer,
+      nextPrayer.key,
+      nextPrayer.timeHHMM,
+      settings.timeFormat,
+      settings.audioPreset,
+      settings.duaPreset,
+      city.nameAr,
+    ]
+  );
+
   const handleTestReminder = (kind: 'pre' | 'dua' | 'iqamah') => {
     if (kind === 'dua') {
       handlePreviewDua(settings.duaPreset);
+      return;
+    }
+    if (kind === 'iqamah') {
+      triggerReminderVibration();
+      handlePreviewIqamah(settings.iqamahPreset);
       return;
     }
     const sampleKey: ObligatoryPrayerKey =
@@ -1348,14 +1509,12 @@ export default function App() {
         setActiveAdhanBanner(null);
       },
       sampleKey,
-      settings.duaPreset
+      settings.duaPreset,
+      undefined,
+      settings.iqamahPreset
     );
     triggerReminderVibration();
-    setActiveAdhanBanner(
-      kind === 'pre'
-        ? `اقتربت صلاة ${PRAYER_LABELS[sampleKey]}`
-        : 'إقامة الصلاة من المسجد الحرام · الشيخ فاروق حضراوي'
-    );
+    setActiveAdhanBanner(`اقتربت صلاة ${PRAYER_LABELS[sampleKey]}`);
     setAudioNotice(null);
   };
 
@@ -1536,6 +1695,7 @@ export default function App() {
         onOpenCityPicker={() => setCityPickerOpen(true)}
         onPreviewAudio={handlePreviewAudio}
         onPreviewDua={handlePreviewDua}
+        onPreviewIqamah={handlePreviewIqamah}
         onStopAudio={handleStopAudio}
         onTestReminder={handleTestReminder}
       />

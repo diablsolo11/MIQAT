@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Bell, Clock, Square, Volume2, X } from 'lucide-react';
-import { CALCULATION_METHODS } from '../data/cities';
-import { AUDIO_PRESETS, DUA_PRESETS } from '../lib/adhanAudio';
+import { CALCULATION_METHODS, getRegionalFirstAdhanDelays } from '../data/cities';
+import { AUDIO_PRESETS, DUA_PRESETS, IQAMAH_PRESETS } from '../lib/adhanAudio';
 import { PRAYER_LABELS, PRAYER_ORDER } from '../lib/prayerCalc';
 import type {
   AppSettings,
   AudioPresetId,
   CityLocation,
   DuaPresetId,
+  IqamahPresetId,
   ObligatoryPrayerKey,
   PrayerKey,
 } from '../types';
@@ -15,7 +16,7 @@ import type {
 const OBLIGATORY_PRAYERS: ObligatoryPrayerKey[] = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
 const PRE_PRAYER_OPTIONS = [5, 10, 15, 20, 30];
 const FAJR_ALARM_OPTIONS = [15, 30, 45, 60, 90];
-const FAJR_FIRST_ADHAN_OPTIONS = [10, 15, 20, 30, 45];
+const FAJR_FIRST_ADHAN_OPTIONS = [10, 15, 20, 30, 45, 60];
 const JUMUAH_FIRST_ADHAN_OPTIONS = [15, 20, 30, 45, 60];
 
 type SettingsSection = 'adhan' | 'times' | 'alerts';
@@ -38,6 +39,7 @@ interface SettingsModalProps {
   onOpenCityPicker: () => void;
   onPreviewAudio: (presetId?: AudioPresetId) => void;
   onPreviewDua: (duaId: DuaPresetId) => void;
+  onPreviewIqamah: (iqamahId: IqamahPresetId) => void;
   onStopAudio: () => void;
   onTestReminder: (kind: 'pre' | 'dua' | 'iqamah') => void;
 }
@@ -54,9 +56,11 @@ export function SettingsModal({
   onOpenCityPicker,
   onPreviewAudio,
   onPreviewDua,
+  onPreviewIqamah,
   onStopAudio,
   onTestReminder,
 }: SettingsModalProps) {
+  const regionalFirstAdhan = getRegionalFirstAdhanDelays(city);
   const [section, setSection] = useState<SettingsSection>('adhan');
   const sectionIdx = SECTION_TABS.findIndex((t) => t.id === section);
   // Reverse visual slide order to match RTL tab bar: [التنبيهات (2), المواقيت (1), الأذان (0)]
@@ -532,7 +536,7 @@ export function SettingsModal({
                   <div className="min-w-0">
                     <div className="text-sm font-medium">الأذان الأول للفجر</div>
                     <div className="text-xs text-[#64726d] dark:text-[#91a0ac]">
-                      اختياري · الأذان الثاني هو أذان الفجر الرئيسي في وقته
+                      مضبوط تلقائياً حسب منطقة {city.countryAr} ({regionalFirstAdhan.fajrFirst} د) · قابل للتعديل
                     </div>
                   </div>
                   <button
@@ -593,7 +597,7 @@ export function SettingsModal({
                   <div className="min-w-0">
                     <div className="text-sm font-medium">الأذان الأول لصلاة الجمعة</div>
                     <div className="text-xs text-[#64726d] dark:text-[#91a0ac]">
-                      اختياري · الأذان الثاني هو أذان الجمعة الرئيسي في وقت الظهر
+                      مضبوط تلقائياً حسب منطقة {city.countryAr} ({regionalFirstAdhan.jumuahFirst} د) · قابل للتعديل
                     </div>
                   </div>
                   <button
@@ -700,13 +704,13 @@ export function SettingsModal({
                 </div>
               </section>
 
-              {/* Iqamah reminder (always enabled — adjusted automatically by region) */}
+              {/* Iqamah reminder (always enabled — adjusted automatically by region + selectable voice) */}
               <section className="space-y-3">
                 <div className="flex items-center justify-between gap-4">
                   <div>
                     <div className="text-sm font-medium">تنبيه وقت الإقامة</div>
                     <div className="text-xs text-[#64726d] dark:text-[#91a0ac]">
-                      مفعّل تلقائياً حسب منطقة {city.countryAr} · إقامة المسجد الحرام
+                      مفعّل تلقائياً حسب منطقة {city.countryAr} · اختر صوت الإقامة المفضل
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
@@ -719,6 +723,55 @@ export function SettingsModal({
                     </button>
                   </div>
                 </div>
+
+                <div className="grid grid-cols-1 gap-2">
+                  {IQAMAH_PRESETS.map((iq) => {
+                    const active = settings.iqamahPreset === iq.id;
+                    const playingThis = active && isPlayingAudio;
+                    return (
+                      <button
+                        key={iq.id}
+                        type="button"
+                        onClick={() => {
+                          if (playingThis) {
+                            onStopAudio();
+                            return;
+                          }
+                          onUpdateSettings({ iqamahPreset: iq.id });
+                          onPreviewIqamah(iq.id);
+                        }}
+                        className={`flex items-center justify-between gap-3 text-right px-4 py-2.5 rounded-xl border transition-colors cursor-pointer ${
+                          active
+                            ? 'border-[#0f5c4d] dark:border-[#36b59a] bg-[#0f5c4d]/8 dark:bg-[#2ea88e]/12'
+                            : 'border-[#e8e6df] dark:border-[#222c37] hover:bg-[#f6f5f1] dark:hover:bg-[#18212b]'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#16221f] dark:text-[#eef2f0]">
+                            {iq.labelAr}
+                          </div>
+                          <div className="text-[11px] text-[#66746f] dark:text-[#8ea0ac] mt-0.5">
+                            {iq.subtitleAr}
+                          </div>
+                        </div>
+                        {playingThis ? (
+                          <Square className="w-3.5 h-3.5 shrink-0 text-[#0f5c4d] dark:text-[#5ad4b8]" />
+                        ) : (
+                          <Volume2
+                            className={`w-4 h-4 shrink-0 ${
+                              active
+                                ? 'text-[#0f5c4d] dark:text-[#5ad4b8]'
+                                : 'text-[#8b9893] dark:text-[#6e7e8a]'
+                            }`}
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-[#6d7a75] dark:text-[#8495a1] leading-relaxed">
+                  ملاحظة: جميع أصوات الإقامة (حضراوي، الدغريري، السريحي، القصاص، والدوسري) مضمّنة وتعمل دون إنترنت.
+                </p>
 
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                   {OBLIGATORY_PRAYERS.map((key) => {

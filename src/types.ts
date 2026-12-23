@@ -18,6 +18,8 @@ export type AudioPresetId =
   | 'slimane'
   | 'qassas';
 
+export type IqamahPresetId = 'makkah' | 'dughairi' | 'surayhi' | 'qassas' | 'dosari';
+
 export type DuaPresetId = 'classic' | 'afasy' | 'shaarawy';
 
 export type ObligatoryPrayerKey = Exclude<PrayerKey, 'Sunrise'>;
@@ -70,6 +72,7 @@ export interface AppSettings {
   duaAfterAdhanEnabled: boolean;
   duaPreset: DuaPresetId;
   iqamahEnabled: boolean;
+  iqamahPreset: IqamahPresetId;
   iqamahDelays: Record<ObligatoryPrayerKey, number>;
   alerts: Record<PrayerKey, AlertMode>;
   offsets: Record<PrayerKey, number>; // minutes offset -30 to +30

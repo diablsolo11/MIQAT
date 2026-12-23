@@ -174,3 +174,36 @@ export function getRegionalIqamahDelays(city: CityLocation): Record<'Fajr' | 'Dh
       return { Fajr: 15, Dhuhr: 10, Asr: 10, Maghrib: 5, Isha: 10 };
   }
 }
+
+/** Returns mosque-standard 1st Adhan lead times (minutes before Fajr / Jumu'ah) tailored by region. */
+export function getRegionalFirstAdhanDelays(city: CityLocation): {
+  fajrFirst: number;
+  jumuahFirst: number;
+} {
+  if (city.isAlgeria || city.countryAr === 'الجزائر') {
+    return { fajrFirst: 30, jumuahFirst: 30 };
+  }
+  switch (city.countryAr) {
+    case 'السعودية':
+    case 'الإمارات':
+    case 'قطر':
+    case 'الكويت':
+    case 'البحرين':
+    case 'عمان':
+      return { fajrFirst: 60, jumuahFirst: 30 };
+    case 'المغرب':
+    case 'تونس':
+    case 'ليبيا':
+    case 'موريتانيا':
+    case 'مصر':
+    case 'فلسطين':
+    case 'الأردن':
+    case 'سوريا':
+    case 'لبنان':
+    case 'العراق':
+    case 'تركيا':
+      return { fajrFirst: 30, jumuahFirst: 30 };
+    default:
+      return { fajrFirst: 20, jumuahFirst: 20 };
+  }
+}

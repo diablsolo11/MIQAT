@@ -174,16 +174,31 @@
 }
 
 @keyframes kenBurnsSlow {
-  from {
-    transform: scale(1) translate3d(0, 0, 0);
+  0% {
+    transform: scale(1) translate3d(0%, 0%, 0);
   }
-  to {
-    transform: scale(1.09) translate3d(0, -1.5%, 0);
+  100% {
+    transform: scale(1.11) translate3d(-1.4%, -1.6%, 0);
+  }
+}
+
+@keyframes kenBurnsAlt {
+  0% {
+    transform: scale(1.02) translate3d(-1%, 0.6%, 0);
+  }
+  100% {
+    transform: scale(1.12) translate3d(1.4%, -1.4%, 0);
   }
 }
 
 .adhan-ken-burns {
-  animation: kenBurnsSlow 14s ease-in-out infinite alternate;
+  animation: kenBurnsSlow 15s ease-in-out infinite alternate;
+  will-change: transform, opacity;
+}
+
+.adhan-ken-burns-alt {
+  animation: kenBurnsAlt 16s ease-in-out infinite alternate;
+  will-change: transform, opacity;
 }
 
 @keyframes eqBar {

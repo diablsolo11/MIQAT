@@ -1,13 +1,21 @@
 import { useEffect, useState } from 'react';
 import { Square } from 'lucide-react';
-import { getAdhanPhraseAtTime, getDuaPhraseAtTime } from '../data/adhanTimings';
-import type { AudioPresetId, DuaPresetId } from '../types';
+import {
+  getAdhanPhraseAtTime,
+  getDuaPhraseAtTime,
+  getIqamahPhraseAtTime,
+} from '../data/adhanTimings';
+import type { AudioPresetId, DuaPresetId, IqamahPresetId } from '../types';
 
 const MOSQUE_SCENES = [
   '/assets/mosques/mosque_1.jpg',
+  '/assets/mosques/mosque_5.jpg',
   '/assets/mosques/mosque_2.jpg',
+  '/assets/mosques/mosque_6.jpg',
   '/assets/mosques/mosque_3.jpg',
+  '/assets/mosques/mosque_7.jpg',
   '/assets/mosques/mosque_4.jpg',
+  '/assets/mosques/mosque_8.jpg',
 ];
 
 export interface AdhanOverlayState {
@@ -17,8 +25,9 @@ export interface AdhanOverlayState {
   muezzinLabel: string;
   presetId: AudioPresetId;
   duaPresetId?: DuaPresetId;
+  iqamahPresetId?: IqamahPresetId;
   isFajr: boolean;
-  phase: 'adhan' | 'dua';
+  phase: 'adhan' | 'dua' | 'iqamah';
   progress: number; // 0..1
   currentSec: number; // exact playback position in seconds
   silentMode?: boolean;
@@ -38,7 +47,7 @@ export function AdhanOverlayModal({ state, onStop }: AdhanOverlayModalProps) {
     if (!state) return;
     const id = window.setInterval(() => {
       setSceneIndex((prev) => (prev + 1) % MOSQUE_SCENES.length);
-    }, 9000);
+    }, 7500);
     return () => window.clearInterval(id);
   }, [state !== null]);
 
@@ -47,6 +56,8 @@ export function AdhanOverlayModal({ state, onStop }: AdhanOverlayModalProps) {
   const { phrases, index: activeIdx } =
     state.phase === 'dua'
       ? getDuaPhraseAtTime(state.duaPresetId ?? 'classic', state.currentSec)
+      : state.phase === 'iqamah'
+      ? getIqamahPhraseAtTime(state.iqamahPresetId ?? 'makkah', state.currentSec)
       : getAdhanPhraseAtTime(state.presetId, state.isFajr, state.currentSec);
 
   const offsetY = -(activeIdx * SLOT_HEIGHT_PX);
@@ -55,10 +66,16 @@ export function AdhanOverlayModal({ state, onStop }: AdhanOverlayModalProps) {
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={state.phase === 'dua' ? 'دعاء بعد الأذان' : `أذان صلاة ${state.prayerLabel}`}
+      aria-label={
+        state.phase === 'dua'
+          ? 'دعاء بعد الأذان'
+          : state.phase === 'iqamah'
+          ? 'إقامة الصلاة'
+          : `أذان صلاة ${state.prayerLabel}`
+      }
       className="fixed inset-0 z-[90] flex flex-col justify-between overflow-hidden touch-none select-none overscroll-none bg-[#061814] text-white"
     >
-      {/* Cross-fading mosque photography with smooth GPU Ken Burns motion */}
+      {/* Smooth overlapping cross-fading mosque photography with continuous GPU Ken Burns motion */}
       {MOSQUE_SCENES.map((src, idx) => (
         <img
           key={src}
@@ -67,16 +84,17 @@ export function AdhanOverlayModal({ state, onStop }: AdhanOverlayModalProps) {
           aria-hidden="true"
           draggable={false}
           decoding="async"
-          className={`absolute inset-0 w-full h-full object-cover adhan-ken-burns pointer-events-none transition-opacity duration-[1800ms] ease-in-out ${
-            idx === sceneIndex ? 'opacity-100' : 'opacity-0'
-          }`}
+          referrerPolicy="no-referrer"
+          className={`absolute inset-0 w-full h-full object-cover pointer-events-none transition-opacity duration-[2400ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+            idx % 2 === 0 ? 'adhan-ken-burns' : 'adhan-ken-burns-alt'
+          } ${idx === sceneIndex ? 'opacity-100 z-[1]' : 'opacity-0 z-0'}`}
         />
       ))}
 
       {/* Deep emerald & charcoal gradient overlay for high contrast Arabic calligraphy */}
       <div
         aria-hidden="true"
-        className="absolute inset-0 pointer-events-none bg-gradient-to-b from-[#041410]/82 via-[#051d17]/65 to-[#030f0c]/92"
+        className="absolute inset-0 z-[2] pointer-events-none bg-gradient-to-b from-[#041410]/82 via-[#051d17]/65 to-[#030f0c]/92"
       />
 
       {/* Top safe bar: discreet stop button tucked at the very top so it cannot be tapped accidentally */}
@@ -104,6 +122,10 @@ export function AdhanOverlayModal({ state, onStop }: AdhanOverlayModalProps) {
               ? state.silentMode
                 ? 'دعاء بعد الأذان · صامت'
                 : 'دعاء بعد الأذان'
+              : state.phase === 'iqamah'
+              ? state.silentMode
+                ? 'حان وقت الإقامة · اهتزاز فقط'
+                : 'حان وقت الإقامة'
               : state.silentMode
               ? 'حان الآن وقت الصلاة · اهتزاز فقط'
               : 'حان الآن وقت الصلاة'}

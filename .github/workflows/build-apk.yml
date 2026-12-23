@@ -547,13 +547,13 @@ jobs:
           </layer-list>
           """), encoding="utf-8")
 
-          # Expanded RemoteViews card mirroring the exact app hero card (mosque courtyard photo + Next Prayer + time + live countdown + progress bar)
+          # Expanded RemoteViews card mirroring the exact app hero card (dp units prevent MIUI/Redmi font scaling clip)
           (layout_dir / "notif_next_prayer.xml").write_text(textwrap.dedent("""\
           <?xml version="1.0" encoding="utf-8"?>
           <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
               android:id="@+id/notif_root"
               android:layout_width="match_parent"
-              android:layout_height="128dp"
+              android:layout_height="116dp"
               android:background="@android:color/transparent">
 
               <ImageView
@@ -568,26 +568,25 @@ jobs:
                   android:gravity="center_vertical"
                   android:layoutDirection="ltr"
                   android:orientation="vertical"
-                  android:paddingLeft="20dp"
-                  android:paddingTop="14dp"
-                  android:paddingRight="20dp"
-                  android:paddingBottom="14dp">
+                  android:paddingLeft="18dp"
+                  android:paddingTop="10dp"
+                  android:paddingRight="18dp"
+                  android:paddingBottom="10dp">
 
                   <TextView
                       android:id="@+id/notif_next_label"
                       android:layout_width="match_parent"
                       android:layout_height="wrap_content"
                       android:gravity="right"
-                      android:includeFontPadding="false"
                       android:singleLine="true"
                       android:text="الصلاة القادمة"
                       android:textColor="#FF7FE6CC"
-                      android:textSize="12sp" />
+                      android:textSize="11dp" />
 
                   <LinearLayout
                       android:layout_width="match_parent"
                       android:layout_height="wrap_content"
-                      android:layout_marginTop="2dp"
+                      android:layout_marginTop="1dp"
                       android:gravity="center_vertical|right"
                       android:orientation="horizontal">
 
@@ -596,28 +595,28 @@ jobs:
                           android:layout_width="wrap_content"
                           android:layout_height="wrap_content"
                           android:layout_marginRight="10dp"
-                          android:includeFontPadding="false"
+                          android:gravity="center_vertical"
                           android:singleLine="true"
                           android:text="--:--"
                           android:textColor="#FFE5F1EE"
-                          android:textSize="17sp" />
+                          android:textSize="16dp" />
 
                       <TextView
                           android:id="@+id/notif_prayer_name"
                           android:layout_width="wrap_content"
                           android:layout_height="wrap_content"
-                          android:includeFontPadding="false"
+                          android:gravity="center_vertical"
                           android:singleLine="true"
                           android:text="الفجر"
                           android:textColor="#FFFFFFFF"
-                          android:textSize="28sp"
+                          android:textSize="23dp"
                           android:textStyle="bold" />
                   </LinearLayout>
 
                   <LinearLayout
                       android:layout_width="match_parent"
                       android:layout_height="wrap_content"
-                      android:layout_marginTop="6dp"
+                      android:layout_marginTop="3dp"
                       android:gravity="center_vertical|right"
                       android:orientation="horizontal">
 
@@ -627,29 +626,29 @@ jobs:
                           android:layout_height="wrap_content"
                           android:layout_marginRight="10dp"
                           android:countDown="true"
-                          android:includeFontPadding="false"
+                          android:gravity="center_vertical"
                           android:singleLine="true"
                           android:textColor="#FFFFFFFF"
-                          android:textSize="18sp"
+                          android:textSize="17dp"
                           android:textStyle="bold" />
 
                       <TextView
                           android:id="@+id/notif_countdown_label"
                           android:layout_width="wrap_content"
                           android:layout_height="wrap_content"
-                          android:includeFontPadding="false"
+                          android:gravity="center_vertical"
                           android:singleLine="true"
                           android:text="يتبقى على الأذان"
                           android:textColor="#FFD0E0DC"
-                          android:textSize="12sp" />
+                          android:textSize="11dp" />
                   </LinearLayout>
 
                   <ProgressBar
                       android:id="@+id/notif_progress_bar"
                       style="?android:attr/progressBarStyleHorizontal"
                       android:layout_width="match_parent"
-                      android:layout_height="5dp"
-                      android:layout_marginTop="10dp"
+                      android:layout_height="4dp"
+                      android:layout_marginTop="7dp"
                       android:max="100"
                       android:progress="0"
                       android:progressDrawable="@drawable/notif_progress" />
@@ -657,7 +656,7 @@ jobs:
           </FrameLayout>
           """), encoding="utf-8")
 
-          # Compact collapsed shade view with the SAME mosque hero courtyard image so it never clips on One UI
+          # Compact collapsed shade view sized cleanly for 64dp MIUI/HyperOS/Redmi & One UI notification slots
           (layout_dir / "notif_next_prayer_compact.xml").write_text(textwrap.dedent("""\
           <?xml version="1.0" encoding="utf-8"?>
           <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
@@ -678,36 +677,35 @@ jobs:
                   android:gravity="center_vertical"
                   android:layoutDirection="ltr"
                   android:orientation="horizontal"
-                  android:paddingLeft="16dp"
-                  android:paddingTop="8dp"
-                  android:paddingRight="16dp"
-                  android:paddingBottom="8dp">
+                  android:paddingLeft="14dp"
+                  android:paddingTop="5dp"
+                  android:paddingRight="14dp"
+                  android:paddingBottom="5dp">
 
                   <LinearLayout
                       android:layout_width="wrap_content"
                       android:layout_height="wrap_content"
-                      android:gravity="left"
+                      android:gravity="left|center_vertical"
                       android:orientation="vertical">
 
                       <TextView
                           android:layout_width="wrap_content"
                           android:layout_height="wrap_content"
-                          android:includeFontPadding="false"
                           android:singleLine="true"
                           android:text="يتبقى على الأذان"
                           android:textColor="#FFD0E0DC"
-                          android:textSize="10sp" />
+                          android:textSize="10dp" />
 
                       <Chronometer
                           android:id="@+id/notif_chronometer"
                           android:layout_width="wrap_content"
                           android:layout_height="wrap_content"
-                          android:layout_marginTop="2dp"
+                          android:layout_marginTop="1dp"
                           android:countDown="true"
-                          android:includeFontPadding="false"
+                          android:gravity="center_vertical"
                           android:singleLine="true"
                           android:textColor="#FFFFFFFF"
-                          android:textSize="19sp"
+                          android:textSize="16dp"
                           android:textStyle="bold" />
                   </LinearLayout>
 
@@ -720,18 +718,17 @@ jobs:
                   <LinearLayout
                       android:layout_width="wrap_content"
                       android:layout_height="wrap_content"
-                      android:gravity="right"
+                      android:gravity="right|center_vertical"
                       android:orientation="vertical">
 
                       <TextView
                           android:layout_width="wrap_content"
                           android:layout_height="wrap_content"
                           android:gravity="right"
-                          android:includeFontPadding="false"
                           android:singleLine="true"
                           android:text="الصلاة القادمة"
                           android:textColor="#FF7FE6CC"
-                          android:textSize="10sp" />
+                          android:textSize="10dp" />
 
                       <LinearLayout
                           android:layout_width="wrap_content"
@@ -744,22 +741,22 @@ jobs:
                               android:id="@+id/notif_prayer_time"
                               android:layout_width="wrap_content"
                               android:layout_height="wrap_content"
-                              android:layout_marginRight="7dp"
-                              android:includeFontPadding="false"
+                              android:layout_marginRight="6dp"
+                              android:gravity="center_vertical"
                               android:singleLine="true"
                               android:text="--:--"
                               android:textColor="#FFE5F1EE"
-                              android:textSize="14sp" />
+                              android:textSize="14dp" />
 
                           <TextView
                               android:id="@+id/notif_prayer_name"
                               android:layout_width="wrap_content"
                               android:layout_height="wrap_content"
-                              android:includeFontPadding="false"
+                              android:gravity="center_vertical"
                               android:singleLine="true"
                               android:text="الفجر"
                               android:textColor="#FFFFFFFF"
-                              android:textSize="20sp"
+                              android:textSize="17dp"
                               android:textStyle="bold" />
                       </LinearLayout>
                   </LinearLayout>
@@ -1228,6 +1225,12 @@ jobs:
 
               private int resolveSilentDurationMs(String assetPath, String phase) {
                   if ("iqamah".equals(phase)) {
+                      if (assetPath != null) {
+                          if (assetPath.contains("iqamah_dughairi")) return 41900;
+                          if (assetPath.contains("iqamah_surayhi")) return 37500;
+                          if (assetPath.contains("iqamah_qassas")) return 54200;
+                          if (assetPath.contains("iqamah_dosari")) return 38300;
+                      }
                       return 45500;
                   }
                   if ("dua".equals(phase)) {
@@ -1238,12 +1241,17 @@ jobs:
                       return 24800;
                   }
                   if (assetPath != null) {
-                      if (assetPath.contains("qassas")) return 232000;
+                      if (assetPath.contains("qassas_fajr")) return 307600;
+                      if (assetPath.contains("qassas")) return 228900;
+                      if (assetPath.contains("surayhi_fajr")) return 201400;
                       if (assetPath.contains("surayhi")) return 207000;
+                      if (assetPath.contains("madinah_fajr")) return 304000;
                       if (assetPath.contains("madinah")) return 208000;
                       if (assetPath.contains("slimane")) return 196000;
+                      if (assetPath.contains("makkah_fajr")) return 249200;
                       if (assetPath.contains("makkah")) return 194000;
                       if (assetPath.contains("alafasy")) return 189000;
+                      if (assetPath.contains("qatami_fajr")) return 185200;
                       if (assetPath.contains("qatami")) return 133000;
                   }
                   return 185000;
@@ -1301,6 +1309,9 @@ jobs:
                   String title = intent.getStringExtra("title");
                   String body = intent.getStringExtra("body");
                   String audioAsset = intent.getStringExtra("audioAsset");
+                  if (audioAsset != null && audioAsset.contains("qassas_2")) {
+                      audioAsset = "public/audio/qassas.mp3";
+                  }
                   String duaAsset = intent.getStringExtra("duaAsset");
                   boolean isAdhan = intent.getBooleanExtra("isAdhan", false);
                   boolean isFajr = intent.getBooleanExtra("isFajr", false);
@@ -1328,7 +1339,12 @@ jobs:
                       fullScreenIntent.putExtra("prayerLabel", prayerLabel != null && !prayerLabel.isEmpty() ? prayerLabel : title.replace("حان الآن وقت صلاة ", "").replace("الإقامة لصلاة ", ""));
                       fullScreenIntent.putExtra("timeHHMM", timeHHMM != null ? timeHHMM : "");
                       fullScreenIntent.putExtra("cityLabel", cityLabel != null ? cityLabel : "");
-                      fullScreenIntent.putExtra("muezzinLabel", isIqamah ? "إقامة المسجد الحرام" : (muezzinLabel != null ? muezzinLabel : ""));
+                      fullScreenIntent.putExtra(
+                          "muezzinLabel",
+                          (muezzinLabel != null && !muezzinLabel.isEmpty())
+                              ? muezzinLabel
+                              : (isIqamah ? "إقامة المسجد الحرام" : "")
+                      );
                       fullScreenIntent.putExtra("isFajr", isFajr);
                       fullScreenIntent.putExtra("audioAsset", audioAsset != null ? audioAsset : "");
                       fullScreenIntent.putExtra("duaAsset", chainedDuaAsset != null ? chainedDuaAsset : "");
@@ -1608,6 +1624,14 @@ jobs:
                           : SystemClock.elapsedRealtime();
                       boolean running = targetEpochMs > nowMs;
 
+                      RemoteViews compactRv = new RemoteViews(context.getPackageName(), R.layout.notif_next_prayer_compact);
+                      compactRv.setTextViewText(R.id.notif_prayer_name, prayerLabel);
+                      compactRv.setTextViewText(R.id.notif_prayer_time, timeHHMM);
+                      compactRv.setChronometer(R.id.notif_chronometer, chronoBase, null, running);
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                          compactRv.setChronometerCountDown(R.id.notif_chronometer, true);
+                      }
+
                       RemoteViews bigRv = new RemoteViews(context.getPackageName(), R.layout.notif_next_prayer);
                       bigRv.setTextViewText(R.id.notif_prayer_name, prayerLabel);
                       bigRv.setTextViewText(R.id.notif_prayer_time, timeHHMM);
@@ -1634,11 +1658,11 @@ jobs:
                           .setPriority(Notification.PRIORITY_LOW);
 
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                          builder.setCustomContentView(bigRv);
+                          builder.setCustomContentView(compactRv);
                           builder.setCustomBigContentView(bigRv);
                           builder.setCustomHeadsUpContentView(bigRv);
                       } else {
-                          builder.setContent(bigRv);
+                          builder.setContent(compactRv);
                       }
 
                       nm.notify(NEXT_NOTIF_ID, builder.build());
@@ -1833,7 +1857,9 @@ jobs:
                           prayerLabel,
                           timeHHMM,
                           cityLabel,
-                          isIqamah ? "إقامة المسجد الحرام" : muezzinLabel,
+                          isIqamah
+                              ? ((muezzinLabel != null && !muezzinLabel.isEmpty()) ? muezzinLabel : "إقامة المسجد الحرام")
+                              : muezzinLabel,
                           isSilentOrVibrate
                       );
                   } catch (Exception ignored) {
@@ -1865,12 +1891,12 @@ jobs:
           import android.view.View;
           import android.view.ViewGroup;
           import android.view.WindowManager;
-          import android.view.animation.AlphaAnimation;
+          import android.view.animation.AccelerateDecelerateInterpolator;
           import android.view.animation.Animation;
           import android.view.animation.AnimationSet;
-          import android.view.animation.DecelerateInterpolator;
-          import android.view.animation.LinearInterpolator;
+          import android.view.animation.PathInterpolator;
           import android.view.animation.ScaleAnimation;
+          import android.view.animation.TranslateAnimation;
           import android.widget.Button;
           import android.widget.FrameLayout;
           import android.widget.ImageView;
@@ -1884,9 +1910,13 @@ jobs:
 
               private static final String[] MOSQUE_ASSETS = new String[]{
                   "public/assets/mosques/mosque_1.jpg",
+                  "public/assets/mosques/mosque_5.jpg",
                   "public/assets/mosques/mosque_2.jpg",
+                  "public/assets/mosques/mosque_6.jpg",
                   "public/assets/mosques/mosque_3.jpg",
-                  "public/assets/mosques/mosque_4.jpg"
+                  "public/assets/mosques/mosque_7.jpg",
+                  "public/assets/mosques/mosque_4.jpg",
+                  "public/assets/mosques/mosque_8.jpg"
               };
 
               private static final String[] REGULAR_PHRASES = new String[]{
@@ -1921,16 +1951,35 @@ jobs:
                   "لَا إِلَهَ إِلَّا اللَّهُ"
               };
 
+              private static final String[] QASSAS_ADHAN_PHRASES = new String[]{
+                  "اللَّهُ أَكْبَرُ، اللَّهُ أَكْبَرُ",
+                  "أَشْهَدُ أَنْ لَا إِلَهَ إِلَّا اللَّهُ",
+                  "أَشْهَدُ أَنْ لَا إِلَهَ إِلَّا اللَّهُ",
+                  "أَشْهَدُ أَنَّ مُحَمَّدًا رَسُولُ اللَّهِ",
+                  "أَشْهَدُ أَنَّ مُحَمَّدًا رَسُولُ اللَّهِ",
+                  "حَيَّ عَلَى الصَّلَاةِ",
+                  "حَيَّ عَلَى الصَّلَاةِ",
+                  "حَيَّ عَلَى الْفَلَاحِ",
+                  "حَيَّ عَلَى الْفَلَاحِ",
+                  "اللَّهُ أَكْبَرُ، اللَّهُ أَكْبَرُ",
+                  "لَا إِلَهَ إِلَّا اللَّهُ"
+              };
+
               private static final double[] STARTS_DOSARI_REG = new double[]{0.65, 15.85, 35.05, 51.75, 67.55, 81.65, 96.25, 107.35, 120.15, 130.45, 141.55, 156.85};
               private static final double[] STARTS_DOSARI_FAJR = new double[]{1.25, 18.65, 37.05, 52.65, 69.85, 82.95, 96.65, 106.65, 116.35, 124.65, 135.45, 147.45, 158.65, 167.95};
               private static final double[] STARTS_ALAFASY_REG = new double[]{0.65, 13.35, 26.45, 43.15, 58.65, 78.25, 94.65, 108.35, 124.75, 140.75, 157.15, 173.15};
               private static final double[] STARTS_ALAFASY_FAJR = new double[]{1.35, 6.55, 21.35, 36.05, 52.35, 68.25, 81.85, 94.65, 106.05, 117.25, 129.65, 141.75, 158.15, 170.65};
               private static final double[] STARTS_SURAYHI = new double[]{1.15, 19.31, 38.2, 55.37, 74.68, 89.91, 106.58, 122.21, 141.15, 158.31, 176.22, 191.0};
+              private static final double[] STARTS_SURAYHI_FAJR = new double[]{0.9, 15.05, 27.75, 40.0, 54.4, 71.35, 86.55, 101.4, 117.95, 133.35, 147.45, 161.4, 176.3, 189.25};
               private static final double[] STARTS_MAKKAH = new double[]{0.65, 10.65, 25.35, 43.35, 64.05, 82.35, 101.25, 117.95, 135.75, 150.65, 169.95, 179.95};
+              private static final double[] STARTS_MAKKAH_FAJR = new double[]{0.65, 16.25, 30.5, 51.4, 73.0, 95.0, 115.9, 134.45, 155.4, 173.1, 190.25, 202.1, 220.25, 231.9};
               private static final double[] STARTS_MADINAH = new double[]{1.4, 23.0, 41.7, 65.4, 88.7, 108.8, 125.6, 144.5, 161.5, 171.2, 182.0, 188.9};
+              private static final double[] STARTS_MADINAH_FAJR = new double[]{0.7, 20.35, 45.9, 69.75, 93.3, 117.1, 141.85, 165.7, 189.85, 211.95, 233.4, 253.9, 272.9, 287.4};
               private static final double[] STARTS_QATAMI = new double[]{0.65, 14.55, 27.95, 38.95, 48.75, 59.55, 68.45, 78.55, 89.85, 99.15, 110.75, 120.35};
+              private static final double[] STARTS_QATAMI_FAJR = new double[]{0.95, 18.3, 36.65, 52.2, 70.1, 82.5, 96.4, 106.5, 116.0, 124.4, 135.0, 146.6, 161.4, 167.4};
               private static final double[] STARTS_SLIMANE = new double[]{0.75, 18.25, 33.95, 51.55, 69.45, 90.25, 107.15, 125.65, 142.55, 161.25, 179.25, 187.15};
-              private static final double[] STARTS_QASSAS = new double[]{1.69, 18.79, 35.3, 56.04, 74.15, 93.71, 115.88, 136.87, 158.81, 177.07, 197.53, 212.95};
+              private static final double[] STARTS_QASSAS = new double[]{0.65, 22.75, 47.35, 68.05, 91.6, 112.95, 134.1, 154.3, 176.15, 195.0, 211.95};
+              private static final double[] STARTS_QASSAS_FAJR = new double[]{0.95, 21.95, 45.45, 69.9, 93.2, 115.65, 140.7, 164.6, 189.2, 211.7, 236.15, 256.9, 272.65, 289.7};
               private static final String[] IQAMAH_PHRASES = new String[]{
                   "اللَّهُ أَكْبَرُ، اللَّهُ أَكْبَرُ",
                   "أَشْهَدُ أَنْ لَا إِلَهَ إِلَّا اللَّهُ",
@@ -1941,7 +1990,22 @@ jobs:
                   "قَدْ قَامَتِ الصَّلَاةُ",
                   "اللَّهُ أَكْبَرُ، اللَّهُ أَكْبَرُ، لَا إِلَهَ إِلَّا اللَّهُ"
               };
-              private static final double[] STARTS_IQAMAH = new double[]{0.75, 5.72, 12.16, 18.69, 25.13, 28.97, 32.89, 38.02};
+              private static final String[] QASSAS_IQAMAH_PHRASES = new String[]{
+                  "اللَّهُ أَكْبَرُ، اللَّهُ أَكْبَرُ",
+                  "أَشْهَدُ أَنْ لَا إِلَهَ إِلَّا اللَّهُ",
+                  "أَشْهَدُ أَنَّ مُحَمَّدًا رَسُولُ اللَّهِ",
+                  "حَيَّ عَلَى الصَّلَاةِ",
+                  "حَيَّ عَلَى الْفَلَاحِ",
+                  "قَدْ قَامَتِ الصَّلَاةُ",
+                  "قَدْ قَامَتِ الصَّلَاةُ",
+                  "اللَّهُ أَكْبَرُ، اللَّهُ أَكْبَرُ",
+                  "لَا إِلَهَ إِلَّا اللَّهُ"
+              };
+              private static final double[] STARTS_IQAMAH_MAKKAH = new double[]{0.75, 5.72, 12.16, 18.69, 25.13, 28.97, 32.89, 38.02};
+              private static final double[] STARTS_IQAMAH_DUGHAIRI = new double[]{0.5, 4.4, 10.22, 16.37, 22.91, 28.89, 34.49, 38.5};
+              private static final double[] STARTS_IQAMAH_SURAYHI = new double[]{0.5, 5.0, 10.0, 15.5, 21.85, 27.8, 31.3, 34.4};
+              private static final double[] STARTS_IQAMAH_QASSAS = new double[]{0.65, 7.85, 15.6, 23.1, 27.08, 29.7, 34.7, 40.8, 45.25};
+              private static final double[] STARTS_IQAMAH_DOSARI = new double[]{0.55, 5.05, 10.25, 16.65, 22.15, 27.75, 30.05, 33.35};
               private static final double VOICE_SYNC_LAG_SEC = 0.45;
               private static final double DUA_SYNC_LAG_SEC = 0.12;
 
@@ -1986,9 +2050,13 @@ jobs:
               };
 
               private final Handler uiHandler = new Handler(Looper.getMainLooper());
-              private final DecelerateInterpolator glideInterpolator = new DecelerateInterpolator(2.1f);
-              private ImageView bgImage;
-              private Bitmap currentBitmap;
+              private final PathInterpolator glideInterpolator = new PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f);
+              private final AccelerateDecelerateInterpolator kenBurnsInterpolator = new AccelerateDecelerateInterpolator();
+              private ImageView bgImageA;
+              private ImageView bgImageB;
+              private Bitmap bitmapA;
+              private Bitmap bitmapB;
+              private int frontLayer = 0;
               private TextView phaseLabelView;
               private TextView prayerTitleView;
               private TextView metaView;
@@ -2034,14 +2102,46 @@ jobs:
                       if (audioAsset.contains("alafasy")) return STARTS_ALAFASY_FAJR;
                       if (audioAsset.contains("dosari_regular")) return STARTS_DOSARI_REG;
                       if (audioAsset.contains("dosari")) return STARTS_DOSARI_FAJR;
+                      if (audioAsset.contains("surayhi_fajr")) return STARTS_SURAYHI_FAJR;
                       if (audioAsset.contains("surayhi")) return STARTS_SURAYHI;
+                      if (audioAsset.contains("makkah_fajr")) return STARTS_MAKKAH_FAJR;
                       if (audioAsset.contains("makkah")) return STARTS_MAKKAH;
+                      if (audioAsset.contains("madinah_fajr")) return STARTS_MADINAH_FAJR;
                       if (audioAsset.contains("madinah")) return STARTS_MADINAH;
+                      if (audioAsset.contains("qatami_fajr")) return STARTS_QATAMI_FAJR;
                       if (audioAsset.contains("qatami")) return STARTS_QATAMI;
                       if (audioAsset.contains("slimane")) return STARTS_SLIMANE;
+                      if (audioAsset.contains("qassas_fajr")) return STARTS_QASSAS_FAJR;
                       if (audioAsset.contains("qassas")) return STARTS_QASSAS;
                   }
                   return isFajr ? STARTS_DOSARI_FAJR : STARTS_DOSARI_REG;
+              }
+
+              private double[] resolveIqamahStartTimes() {
+                  if (audioAsset != null) {
+                      if (audioAsset.contains("iqamah_dughairi")) return STARTS_IQAMAH_DUGHAIRI;
+                      if (audioAsset.contains("iqamah_surayhi")) return STARTS_IQAMAH_SURAYHI;
+                      if (audioAsset.contains("iqamah_qassas")) return STARTS_IQAMAH_QASSAS;
+                      if (audioAsset.contains("iqamah_dosari")) return STARTS_IQAMAH_DOSARI;
+                  }
+                  return STARTS_IQAMAH_MAKKAH;
+              }
+
+              private String[] resolveIqamahPhrases() {
+                  if (audioAsset != null && audioAsset.contains("iqamah_qassas")) {
+                      return QASSAS_IQAMAH_PHRASES;
+                  }
+                  return IQAMAH_PHRASES;
+              }
+
+              private String resolveIqamahMuezzinLabel() {
+                  if (audioAsset != null) {
+                      if (audioAsset.contains("iqamah_dughairi")) return "إقامة الشيخ حمد الدغريري";
+                      if (audioAsset.contains("iqamah_surayhi")) return "إقامة الشيخ عبد المجيد بن سلامة السريحي";
+                      if (audioAsset.contains("iqamah_qassas")) return "إقامة الشيخ محمد بن مروان القصاص";
+                      if (audioAsset.contains("iqamah_dosari")) return "إقامة الشيخ ياسر الدوسري";
+                  }
+                  return "إقامة المسجد الحرام";
               }
 
               private double[] resolveDuaStartTimes() {
@@ -2099,7 +2199,7 @@ jobs:
                           .translationY(0f)
                           .scaleX(1f)
                           .scaleY(1f)
-                          .setDuration(750)
+                          .setDuration(840)
                           .setInterpolator(glideInterpolator)
                           .start();
                       return;
@@ -2117,7 +2217,7 @@ jobs:
                   prevPhraseView.animate()
                       .alpha(prevText.isEmpty() ? 0f : 0.45f)
                       .translationY(0f)
-                      .setDuration(720)
+                      .setDuration(840)
                       .setInterpolator(glideInterpolator)
                       .start();
                   activePhraseView.animate()
@@ -2125,13 +2225,13 @@ jobs:
                       .translationY(0f)
                       .scaleX(1f)
                       .scaleY(1f)
-                      .setDuration(820)
+                      .setDuration(920)
                       .setInterpolator(glideInterpolator)
                       .start();
                   nextPhraseView.animate()
                       .alpha(nextText.isEmpty() ? 0f : 0.56f)
                       .translationY(0f)
-                      .setDuration(760)
+                      .setDuration(880)
                       .setInterpolator(glideInterpolator)
                       .start();
               }
@@ -2166,7 +2266,7 @@ jobs:
                               activePhraseView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
                               prevPhraseView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
                               nextPhraseView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-                              muezzinView.setText("إقامة المسجد الحرام");
+                              muezzinView.setText(resolveIqamahMuezzinLabel());
                           } else {
                               phaseLabelView.setText(silentMode ? "حان الآن وقت الصلاة · اهتزاز فقط" : "حان الآن وقت الصلاة");
                               prevPhraseView.setVisibility(View.VISIBLE);
@@ -2182,10 +2282,14 @@ jobs:
                       if (AlarmPlaybackService.isPlaying && AlarmPlaybackService.activeStartMs > 0L) {
                           elapsedSec = Math.max(0.0, (System.currentTimeMillis() - AlarmPlaybackService.activeStartMs) / 1000.0);
                       }
-                      double[] starts = inDua ? resolveDuaStartTimes() : (inIqamah ? STARTS_IQAMAH : resolveStartTimes());
+                      double[] starts = inDua ? resolveDuaStartTimes() : (inIqamah ? resolveIqamahStartTimes() : resolveStartTimes());
                       String[] phrases = inDua
                           ? resolveDuaPhrases()
-                          : (inIqamah ? IQAMAH_PHRASES : (starts.length == FAJR_PHRASES.length ? FAJR_PHRASES : REGULAR_PHRASES));
+                          : (inIqamah
+                              ? resolveIqamahPhrases()
+                              : (starts.length == FAJR_PHRASES.length
+                                  ? FAJR_PHRASES
+                                  : (audioAsset != null && audioAsset.contains("qassas") ? QASSAS_ADHAN_PHRASES : REGULAR_PHRASES)));
                       double lag = (inDua || inIqamah) ? DUA_SYNC_LAG_SEC : VOICE_SYNC_LAG_SEC;
                       int idx = Math.min(resolvePhraseIndexAtSec(starts, elapsedSec, lag), phrases.length - 1);
                       if (idx != lastPhraseIdx) {
@@ -2222,9 +2326,40 @@ jobs:
                   public void run() {
                       loadMosqueScene(sceneIdx % MOSQUE_ASSETS.length);
                       sceneIdx = (sceneIdx + 1) % MOSQUE_ASSETS.length;
-                      uiHandler.postDelayed(this, 9000);
+                      uiHandler.postDelayed(this, 7500);
                   }
               };
+
+              private AnimationSet createKenBurnsAnimation(boolean alt) {
+                  ScaleAnimation zoom = new ScaleAnimation(
+                      alt ? 1.02f : 1.0f,
+                      alt ? 1.12f : 1.11f,
+                      alt ? 1.02f : 1.0f,
+                      alt ? 1.12f : 1.11f,
+                      Animation.RELATIVE_TO_SELF, 0.5f,
+                      Animation.RELATIVE_TO_SELF, 0.5f
+                  );
+                  zoom.setDuration(15000);
+                  zoom.setRepeatCount(Animation.INFINITE);
+                  zoom.setRepeatMode(Animation.REVERSE);
+                  zoom.setInterpolator(kenBurnsInterpolator);
+
+                  TranslateAnimation pan = new TranslateAnimation(
+                      Animation.RELATIVE_TO_SELF, alt ? -0.012f : 0f,
+                      Animation.RELATIVE_TO_SELF, alt ? 0.012f : -0.012f,
+                      Animation.RELATIVE_TO_SELF, alt ? 0.006f : 0f,
+                      Animation.RELATIVE_TO_SELF, -0.014f
+                  );
+                  pan.setDuration(15000);
+                  pan.setRepeatCount(Animation.INFINITE);
+                  pan.setRepeatMode(Animation.REVERSE);
+                  pan.setInterpolator(kenBurnsInterpolator);
+
+                  AnimationSet combo = new AnimationSet(false);
+                  combo.addAnimation(zoom);
+                  combo.addAnimation(pan);
+                  return combo;
+              }
 
               private void loadMosqueScene(int index) {
                   try {
@@ -2249,27 +2384,55 @@ jobs:
                           next = BitmapFactory.decodeStream(is, null, opts);
                       }
                       if (next == null) return;
-                      Bitmap old = currentBitmap;
-                      currentBitmap = next;
-                      bgImage.setImageBitmap(next);
-                      AlphaAnimation alpha = new AlphaAnimation(0.4f, 1.0f);
-                      alpha.setDuration(1100);
-                      ScaleAnimation zoom = new ScaleAnimation(
-                          1.0f, 1.1f, 1.0f, 1.1f,
-                          Animation.RELATIVE_TO_SELF, 0.5f,
-                          Animation.RELATIVE_TO_SELF, 0.5f
-                      );
-                      zoom.setDuration(12000);
-                      zoom.setRepeatCount(Animation.INFINITE);
-                      zoom.setRepeatMode(Animation.REVERSE);
-                      zoom.setInterpolator(new LinearInterpolator());
-                      AnimationSet combo = new AnimationSet(false);
-                      combo.addAnimation(alpha);
-                      combo.addAnimation(zoom);
-                      bgImage.startAnimation(combo);
-                      if (old != null && !old.isRecycled()) {
-                          old.recycle();
+
+                      boolean alt = (index % 2) != 0;
+                      boolean firstDraw = (bitmapA == null && bitmapB == null);
+                      if (firstDraw) {
+                          frontLayer = 0;
+                          bitmapA = next;
+                          bgImageA.animate().cancel();
+                          bgImageB.animate().cancel();
+                          bgImageA.setImageBitmap(next);
+                          bgImageA.setZ(1f);
+                          bgImageB.setZ(0f);
+                          bgImageA.setAlpha(0f);
+                          bgImageB.setAlpha(0f);
+                          bgImageA.startAnimation(createKenBurnsAnimation(alt));
+                          bgImageA.animate()
+                              .alpha(1f)
+                              .setDuration(1200)
+                              .setInterpolator(glideInterpolator)
+                              .start();
+                          return;
                       }
+
+                      final int incomingLayer = frontLayer == 0 ? 1 : 0;
+                      final ImageView incomingView = incomingLayer == 0 ? bgImageA : bgImageB;
+                      final ImageView outgoingView = incomingLayer == 0 ? bgImageB : bgImageA;
+                      final Bitmap staleIncoming = incomingLayer == 0 ? bitmapA : bitmapB;
+
+                      if (incomingLayer == 0) bitmapA = next;
+                      else bitmapB = next;
+
+                      frontLayer = incomingLayer;
+                      incomingView.animate().cancel();
+                      outgoingView.animate().cancel();
+                      outgoingView.setAlpha(1f);
+                      incomingView.setAlpha(0f);
+                      incomingView.setImageBitmap(next);
+                      incomingView.startAnimation(createKenBurnsAnimation(alt));
+                      outgoingView.setZ(0f);
+                      incomingView.setZ(1f);
+
+                      if (staleIncoming != null && !staleIncoming.isRecycled()) {
+                          staleIncoming.recycle();
+                      }
+
+                      incomingView.animate()
+                          .alpha(1f)
+                          .setDuration(2400)
+                          .setInterpolator(glideInterpolator)
+                          .start();
                   } catch (Exception ignored) {
                   }
               }
@@ -2340,9 +2503,17 @@ jobs:
                   FrameLayout root = new FrameLayout(this);
                   root.setBackgroundColor(Color.parseColor("#061814"));
 
-                  bgImage = new ImageView(this);
-                  bgImage.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                  root.addView(bgImage, new FrameLayout.LayoutParams(
+                  bgImageA = new ImageView(this);
+                  bgImageA.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                  root.addView(bgImageA, new FrameLayout.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT,
+                      ViewGroup.LayoutParams.MATCH_PARENT
+                  ));
+
+                  bgImageB = new ImageView(this);
+                  bgImageB.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                  bgImageB.setAlpha(0f);
+                  root.addView(bgImageB, new FrameLayout.LayoutParams(
                       ViewGroup.LayoutParams.MATCH_PARENT,
                       ViewGroup.LayoutParams.MATCH_PARENT
                   ));
@@ -2357,6 +2528,7 @@ jobs:
                       }
                   );
                   scrim.setBackground(scrimGrad);
+                  scrim.setZ(2f);
                   root.addView(scrim, new FrameLayout.LayoutParams(
                       ViewGroup.LayoutParams.MATCH_PARENT,
                       ViewGroup.LayoutParams.MATCH_PARENT
@@ -2366,6 +2538,7 @@ jobs:
                   content.setOrientation(LinearLayout.VERTICAL);
                   content.setGravity(Gravity.CENTER_HORIZONTAL);
                   content.setPadding(dp(24), dp(28), dp(24), dp(42));
+                  content.setZ(3f);
                   root.addView(content, new FrameLayout.LayoutParams(
                       ViewGroup.LayoutParams.MATCH_PARENT,
                       ViewGroup.LayoutParams.MATCH_PARENT
@@ -2535,9 +2708,13 @@ jobs:
               @Override
               protected void onDestroy() {
                   uiHandler.removeCallbacksAndMessages(null);
-                  if (currentBitmap != null && !currentBitmap.isRecycled()) {
-                      currentBitmap.recycle();
-                      currentBitmap = null;
+                  if (bitmapA != null && !bitmapA.isRecycled()) {
+                      bitmapA.recycle();
+                      bitmapA = null;
+                  }
+                  if (bitmapB != null && !bitmapB.isRecycled()) {
+                      bitmapB.recycle();
+                      bitmapB = null;
                   }
                   if (activeRef != null && activeRef.get() == this) {
                       activeRef = null;
@@ -3206,6 +3383,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          rm -rf dist/assets/aistudio
           npx cap sync android
           chmod +x android/gradlew
           mkdir -p apk-output
