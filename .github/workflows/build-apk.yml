@@ -98,9 +98,25 @@ jobs:
 
           res_dir = Path("android/app/src/main/res")
           drawable_dir = res_dir / "drawable"
+          drawable_v24_dir = res_dir / "drawable-v24"
           mipmap_any_dir = res_dir / "mipmap-anydpi-v26"
           drawable_dir.mkdir(parents=True, exist_ok=True)
+          drawable_v24_dir.mkdir(parents=True, exist_ok=True)
           mipmap_any_dir.mkdir(parents=True, exist_ok=True)
+
+          # CRITICAL: Remove Capacitor's default blue icon overrides (drawable-v24 overrides drawable on Android 7+)
+          for stale in [
+              drawable_v24_dir / "ic_launcher_foreground.xml",
+              drawable_v24_dir / "ic_launcher_background.xml",
+              drawable_dir / "ic_launcher_foreground.xml",
+              drawable_dir / "ic_launcher_background.xml",
+          ]:
+              if stale.exists():
+                  stale.unlink()
+          for old_png in res_dir.glob("mipmap-*/ic_launcher_foreground.png"):
+              old_png.unlink()
+          for old_png in res_dir.glob("mipmap-*/ic_launcher_background.png"):
+              old_png.unlink()
 
           # Monochrome white status-bar & notification silhouette icon (mihrab arch + crescent)
           (drawable_dir / "ic_stat_miqat.xml").write_text(textwrap.dedent("""\
@@ -123,7 +139,7 @@ jobs:
           """), encoding="utf-8")
 
           # Adaptive launcher icon background (deep emerald gradient)
-          (drawable_dir / "ic_launcher_background.xml").write_text(textwrap.dedent("""\
+          bg_xml = textwrap.dedent("""\
           <?xml version="1.0" encoding="utf-8"?>
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
               xmlns:aapt="http://schemas.android.com/aapt"
@@ -146,10 +162,12 @@ jobs:
                   </aapt:attr>
               </path>
           </vector>
-          """), encoding="utf-8")
+          """)
+          (drawable_dir / "ic_launcher_background.xml").write_text(bg_xml, encoding="utf-8")
+          (drawable_v24_dir / "ic_launcher_background.xml").write_text(bg_xml, encoding="utf-8")
 
           # Adaptive launcher icon foreground (refined gold Islamic mihrab + crescent & star)
-          (drawable_dir / "ic_launcher_foreground.xml").write_text(textwrap.dedent("""\
+          fg_xml = textwrap.dedent("""\
           <?xml version="1.0" encoding="utf-8"?>
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
               android:width="108dp"
@@ -160,13 +178,13 @@ jobs:
                   <path
                       android:fillColor="#00000000"
                       android:strokeColor="#FFDFC890"
-                      android:strokeWidth="2.6"
+                      android:strokeWidth="2.8"
                       android:strokeLineJoin="round"
                       android:pathData="M20,62V39C20,27 29.5,21 40,14.5C50.5,21 60,27 60,39V62H20Z" />
                   <path
                       android:fillColor="#00000000"
                       android:strokeColor="#FFDFC890"
-                      android:strokeWidth="2"
+                      android:strokeWidth="2.1"
                       android:strokeLineCap="round"
                       android:strokeLineJoin="round"
                       android:pathData="M25.5,58.5V40C25.5,34.5 28.5,31.8 31.5,30C31.8,25.5 35.6,21.8 40,19.2C44.4,21.8 48.2,25.5 48.5,30C51.5,31.8 54.5,34.5 54.5,40V58.5" />
@@ -178,13 +196,16 @@ jobs:
                       android:pathData="M45.8,35.5L46.4,37.3H48.2L46.7,38.4L47.3,40.2L45.8,39.1L44.3,40.2L44.9,38.4L43.4,37.3H45.2Z" />
               </group>
           </vector>
-          """), encoding="utf-8")
+          """)
+          (drawable_dir / "ic_launcher_foreground.xml").write_text(fg_xml, encoding="utf-8")
+          (drawable_v24_dir / "ic_launcher_foreground.xml").write_text(fg_xml, encoding="utf-8")
 
           adaptive_icon_xml = textwrap.dedent("""\
           <?xml version="1.0" encoding="utf-8"?>
           <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
               <background android:drawable="@drawable/ic_launcher_background" />
               <foreground android:drawable="@drawable/ic_launcher_foreground" />
+              <monochrome android:drawable="@drawable/ic_stat_miqat" />
           </adaptive-icon>
           """)
           (mipmap_any_dir / "ic_launcher.xml").write_text(adaptive_icon_xml, encoding="utf-8")
@@ -269,6 +290,7 @@ jobs:
                           intent.putExtra("duaAsset", obj.optString("duaAsset", ""));
                           intent.putExtra("nextLabel", obj.optString("nextLabel", ""));
                           intent.putExtra("nextTime", obj.optString("nextTime", ""));
+                          intent.putExtra("nextTriggerMs", obj.optLong("nextTriggerMs", 0L));
 
                           PendingIntent pi = PendingIntent.getBroadcast(
                               context,
@@ -522,6 +544,7 @@ jobs:
           import android.content.BroadcastReceiver;
           import android.content.Context;
           import android.content.Intent;
+          import android.content.SharedPreferences;
           import android.media.AudioAttributes;
           import android.media.AudioManager;
           import android.os.Build;
@@ -650,9 +673,35 @@ jobs:
                   }
               }
 
+              private static final String NEXT_PREFS = "miqat_next_notif";
+
+              public static void repostNextPrayerNotification(Context context) {
+                  try {
+                      SharedPreferences prefs = context.getSharedPreferences(NEXT_PREFS, Context.MODE_PRIVATE);
+                      String label = prefs.getString("label", null);
+                      String time = prefs.getString("time", null);
+                      long targetMs = prefs.getLong("targetMs", 0L);
+                      if (label != null && time != null) {
+                          updateNextPrayerNotification(context, label, time, targetMs);
+                      }
+                  } catch (Exception ignored) {
+                  }
+              }
+
               public static void updateNextPrayerNotification(Context context, String prayerLabel, String timeHHMM) {
+                  updateNextPrayerNotification(context, prayerLabel, timeHHMM, 0L);
+              }
+
+              public static void updateNextPrayerNotification(Context context, String prayerLabel, String timeHHMM, long targetEpochMs) {
                   if (prayerLabel == null || prayerLabel.isEmpty() || timeHHMM == null || timeHHMM.isEmpty()) return;
                   try {
+                      SharedPreferences prefs = context.getSharedPreferences(NEXT_PREFS, Context.MODE_PRIVATE);
+                      prefs.edit()
+                          .putString("label", prayerLabel)
+                          .putString("time", timeHHMM)
+                          .putLong("targetMs", targetEpochMs)
+                          .apply();
+
                       NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
                       if (nm == null) return;
                       ensureNextChannel(nm);
@@ -673,13 +722,25 @@ jobs:
                       builder
                           .setSmallIcon(R.drawable.ic_stat_miqat)
                           .setColor(0xFF0F5C4D)
-                          .setContentTitle(prayerLabel)
+                          .setContentTitle("الصلاة القادمة: " + prayerLabel)
                           .setContentText(timeHHMM)
+                          .setSubText("ميقات")
                           .setContentIntent(openPi)
                           .setOngoing(true)
                           .setOnlyAlertOnce(true)
-                          .setShowWhen(false)
+                          .setCategory(Notification.CATEGORY_SERVICE)
                           .setPriority(Notification.PRIORITY_LOW);
+
+                      if (targetEpochMs > System.currentTimeMillis()) {
+                          builder.setShowWhen(true);
+                          builder.setWhen(targetEpochMs);
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                              builder.setUsesChronometer(true);
+                              builder.setChronometerCountDown(true);
+                          }
+                      } else {
+                          builder.setShowWhen(false);
+                      }
 
                       nm.notify(NEXT_NOTIF_ID, builder.build());
                   } catch (Exception ignored) {
@@ -750,12 +811,13 @@ jobs:
                   String duaAsset = intent.getStringExtra("duaAsset");
                   String nextLabel = intent.getStringExtra("nextLabel");
                   String nextTime = intent.getStringExtra("nextTime");
+                  long nextTriggerMs = intent.getLongExtra("nextTriggerMs", 0L);
                   if (kind == null) kind = "adhan";
                   if (title == null) title = "ميقات";
                   if (body == null) body = "";
 
                   if ("adhan".equals(kind) && nextLabel != null && !nextLabel.isEmpty() && nextTime != null && !nextTime.isEmpty()) {
-                      updateNextPrayerNotification(context, nextLabel, nextTime);
+                      updateNextPrayerNotification(context, nextLabel, nextTime, nextTriggerMs);
                   }
 
                   AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
@@ -905,8 +967,8 @@ jobs:
                   }
 
                   @JavascriptInterface
-                  public void updateNextPrayerNotification(String label, String timeHHMM) {
-                      AlarmReceiver.updateNextPrayerNotification(MainActivity.this, label, timeHHMM);
+                  public void updateNextPrayerNotification(String label, String timeHHMM, double targetEpochMs) {
+                      AlarmReceiver.updateNextPrayerNotification(MainActivity.this, label, timeHHMM, (long) targetEpochMs);
                   }
 
                   @JavascriptInterface
@@ -985,6 +1047,20 @@ jobs:
                   super.onStart();
                   if (getBridge() != null && getBridge().getWebView() != null) {
                       getBridge().getWebView().resumeTimers();
+                  }
+              }
+
+              @Override
+              public void onResume() {
+                  super.onResume();
+                  AlarmReceiver.repostNextPrayerNotification(this);
+              }
+
+              @Override
+              public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+                  super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+                  if (requestCode == 101 && grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                      AlarmReceiver.repostNextPrayerNotification(this);
                   }
               }
 

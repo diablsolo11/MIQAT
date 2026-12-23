@@ -13,6 +13,7 @@ export interface NativeScheduledAlarm {
   /** Optional short label for the persistent status-bar next-prayer notification. */
   nextLabel?: string;
   nextTime?: string;
+  nextTriggerMs?: number;
 }
 
 interface MiqatNativeBridge {
@@ -24,7 +25,7 @@ interface MiqatNativeBridge {
   stopPlayback?: () => void;
   isIgnoringBatteryOptimizations?: () => boolean;
   requestIgnoreBatteryOptimizations?: () => void;
-  updateNextPrayerNotification?: (label: string, timeHHMM: string) => void;
+  updateNextPrayerNotification?: (label: string, timeHHMM: string, targetEpochMs: number) => void;
 }
 
 declare global {
@@ -57,10 +58,14 @@ export function scheduleNativeAlarms(alarms: NativeScheduledAlarm[]): boolean {
   return false;
 }
 
-/** Updates the compact persistent notification in Android's status bar shade (next prayer & time only). */
-export function updateNextPrayerNotification(prayerLabelAr: string, timeHHMM: string): void {
+/** Updates the compact persistent notification in Android's status bar shade (next prayer, time & live countdown). */
+export function updateNextPrayerNotification(
+  prayerLabelAr: string,
+  timeHHMM: string,
+  targetEpochMs: number
+): void {
   try {
-    window.MiqatNative?.updateNextPrayerNotification?.(prayerLabelAr, timeHHMM);
+    window.MiqatNative?.updateNextPrayerNotification?.(prayerLabelAr, timeHHMM, targetEpochMs);
   } catch {
     // ignore
   }

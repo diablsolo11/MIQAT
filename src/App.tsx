@@ -449,11 +449,20 @@ export default function App() {
     vibrateReminderPattern();
   }, []);
 
-  // Keep the compact status-bar notification synced with the next prayer & its 24h time only
+  // Keep the compact status-bar notification synced with the next prayer, its 24h time & live countdown
   useEffect(() => {
     if (!hasNativeAlarmScheduler()) return;
-    updateNextPrayerNotification(PRAYER_LABELS[nextPrayer.key], nextPrayer.timeHHMM);
-  }, [nextPrayer.key, nextPrayer.timeHHMM]);
+    const targetDateKey = nextPrayer.isTomorrow ? tomorrowSchedule.dateKey : todaySchedule.dateKey;
+    const targetEpochMs = cityWallClockToEpochMs(targetDateKey, nextPrayer.timeHHMM, city.timezone);
+    updateNextPrayerNotification(PRAYER_LABELS[nextPrayer.key], nextPrayer.timeHHMM, targetEpochMs);
+  }, [
+    nextPrayer.key,
+    nextPrayer.timeHHMM,
+    nextPrayer.isTomorrow,
+    todaySchedule.dateKey,
+    tomorrowSchedule.dateKey,
+    city.timezone,
+  ]);
 
   const handlePreviewAudio = useCallback(
     (presetId?: AudioPresetId) => {
@@ -555,6 +564,7 @@ export default function App() {
       const nextTimeOnly = next.body.split(' · ').pop() ?? '';
       adhanAlarms[i].nextLabel = nextPrayerName;
       adhanAlarms[i].nextTime = nextTimeOnly;
+      adhanAlarms[i].nextTriggerMs = next.triggerAtMs;
     }
 
     const payload = JSON.stringify(alarms);
