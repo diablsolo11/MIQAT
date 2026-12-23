@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Bell, Clock, Square, Volume2, VolumeX, X } from 'lucide-react';
+import { Bell, Clock, Square, Volume2, X } from 'lucide-react';
 import { CALCULATION_METHODS } from '../data/cities';
 import { AUDIO_PRESETS, DUA_PRESETS } from '../lib/adhanAudio';
 import {
@@ -37,7 +37,6 @@ interface SettingsModalProps {
   onUpdateSettings: (patch: Partial<AppSettings>) => void;
   onUpdateOffset: (key: PrayerKey, value: number) => void;
   onUpdateIqamahDelay: (key: ObligatoryPrayerKey, value: number) => void;
-  onCycleAlert: (key: PrayerKey) => void;
   onOpenCityPicker: () => void;
   onPreviewAudio: (presetId?: AudioPresetId) => void;
   onPreviewDua: (duaId: DuaPresetId) => void;
@@ -54,7 +53,6 @@ export function SettingsModal({
   onUpdateSettings,
   onUpdateOffset,
   onUpdateIqamahDelay,
-  onCycleAlert,
   onOpenCityPicker,
   onPreviewAudio,
   onPreviewDua,
@@ -194,42 +192,6 @@ export function SettingsModal({
                                 : 'text-[#8b9893] dark:text-[#6e7e8a]'
                             }`}
                           />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
-
-              <section className="space-y-3 pt-4 border-t border-[#f0eee9] dark:border-[#1d2732]">
-                <div>
-                  <h3 className="text-sm font-semibold text-[#16221f] dark:text-[#eef2f0]">
-                    تفعيل الأذان لكل صلاة
-                  </h3>
-                  <p className="text-xs text-[#64726d] dark:text-[#91a0ac] mt-0.5">
-                    في الوضع العام يشتغل الأذان، وفي الصامت أو الاهتزاز: 3 هزات (كل هزة ثانية واحدة) للأذان وهزة واحدة لثانية واحدة للتذكير والإقامة
-                  </p>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {PRAYER_ORDER.map((key) => {
-                    const isAdhan = settings.alerts[key] !== 'silent';
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => onCycleAlert(key)}
-                        className={`min-h-[44px] flex items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl border text-xs font-medium transition-colors cursor-pointer ${
-                          isAdhan
-                            ? 'border-[#0f5c4d]/35 dark:border-[#36b59a]/35 bg-[#0f5c4d]/6 dark:bg-[#2ea88e]/10 text-[#0f5c4d] dark:text-[#66d9be]'
-                            : 'border-[#e8e6df] dark:border-[#222c37] bg-[#f6f5f1] dark:bg-[#0e151b] text-[#64726d] dark:text-[#8fa0ac]'
-                        }`}
-                      >
-                        <span>{PRAYER_LABELS[key]}</span>
-                        {isAdhan ? (
-                          <Volume2 className="w-3.5 h-3.5 shrink-0" />
-                        ) : (
-                          <VolumeX className="w-3.5 h-3.5 shrink-0" />
                         )}
                       </button>
                     );

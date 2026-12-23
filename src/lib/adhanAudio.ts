@@ -20,7 +20,7 @@ export const AUDIO_PRESETS: AudioPreset[] = [
   {
     id: 'surayhi',
     labelAr: 'أذان الشيخ عبد المجيد السريحي',
-    subtitleAr: 'التسجيل المشهور (قناة الناس) · يعمل دون إنترنت',
+    subtitleAr: 'تسجيل كامل وبداية واضحة · يعمل دون إنترنت',
     url: '/audio/surayhi_nas.mp3',
   },
   {

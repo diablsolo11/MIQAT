@@ -32,22 +32,56 @@ export const FAJR_ADHAN_PHRASES: string[] = [
   'لَا إِلَهَ إِلَّا اللَّهُ',
 ];
 
-export const DUA_PHRASES: string[] = [
+/** Exact verbatim spoken phrases for each bundled Dua MP3 (no extra words, no omissions). */
+const DUA_CLASSIC_PHRASES: string[] = [
   'اللَّهُمَّ رَبَّ هَذِهِ الدَّعْوَةِ التَّامَّةِ',
   'وَالصَّلَاةِ الْقَائِمَةِ',
   'آتِ مُحَمَّدًا الْوَسِيلَةَ وَالْفَضِيلَةَ',
   'وَابْعَثْهُ مَقَامًا مَحْمُودًا الَّذِي وَعَدْتَهُ',
-  'إِنَّكَ لَا تُخْلِفُ الْمِيعَادَ',
 ];
+
+const DUA_AFASY_PHRASES: string[] = [
+  'اللَّهُمَّ رَبَّ هَذِهِ الدَّعْوَةِ التَّامَّةِ',
+  'وَالصَّلَاةِ الْقَائِمَةِ',
+  'آتِ مُحَمَّدًا الْوَسِيلَةَ وَالْفَضِيلَةَ',
+  'وَابْعَثْهُ مَقَامًا مَحْمُودًا الَّذِي وَعَدْتَهُ',
+];
+
+const DUA_SHAARAWY_PHRASES: string[] = [
+  'اللَّهُمَّ رَبَّ هَذِهِ الدَّعْوَةِ التَّامَّةِ',
+  'وَالصَّلَاةِ الْقَائِمَةِ',
+  'آتِ سَيِّدَنَا مُحَمَّدًا الْوَسِيلَةَ وَالْفَضِيلَةَ',
+  'وَالدَّرَجَةَ الرَّفِيعَةَ',
+  'وَابْعَثْهُ اللَّهُمَّ الْمَقَامَ الْمَحْمُودَ الَّذِي وَعَدْتَهُ',
+  'أَحْمَدُكَ رَبِّي',
+  'عَلَى نِعْمَةِ الْإِيمَانِ بِكَ',
+  'وَشَرَفِ الْإِسْلَامِ لَكَ',
+  'وَأُصَلِّي وَأُسَلِّمُ عَلَى خَاتَمِ رُسُلِكَ وَخَاتَمِ أَنْبِيَائِكَ سَيِّدِنَا مُحَمَّدٍ',
+  'أُذُنِ الْخَيْرِ الَّتِي اسْتَقْبَلَتْ آخِرَ إِرْسَالِ السَّمَاءِ لِهَدْيِ الْأَرْضِ',
+  'وَلِسَانِ الصِّدْقِ الَّذِي بَلَّغَ عَنِ الْحَقِّ مُرَادَهُ مِنَ الْخَلْقِ',
+  'سُبْحَانَكَ',
+  'تَفَضَّلْتَ بِالتَّكْلِيفِ',
+  'وَتَفَضَّلْتَ بِالْمَعُونَةِ',
+  'فَأَنْتَ الْمُتَفَضِّلُ أَوَّلًا',
+  'وَأَنْتَ الْمُتَفَضِّلُ آخِرًا',
+  'وَصَلَّى اللَّهُ وَسَلَّمَ عَلَى سَيِّدِنَا وَمَوْلَانَا مُحَمَّدٍ وَعَلَى آلِهِ وَصَحْبِهِ أَجْمَعِينَ',
+];
+
+export const DUA_PHRASES_BY_PRESET: Record<DuaPresetId, string[]> = {
+  classic: DUA_CLASSIC_PHRASES,
+  afasy: DUA_AFASY_PHRASES,
+  shaarawy: DUA_SHAARAWY_PHRASES,
+};
 
 /**
  * Exact phrase start timestamps (seconds) locked to the cleaned MP3 files:
- * (+0.65s silent lead-in added to all except madinah which trimmed 2.55s pop & added 0.65s = -1.90s net).
+ * (surayhi uses the uncut 207.26s recording with 1.15s natural silent lead-in;
+ * madinah trimmed 2.55s pop & added 0.65s = -1.90s net; others include +0.65s lead-in).
  */
 export const REGULAR_ADHAN_STARTS: Record<AudioPresetId, number[]> = {
   dosari: [0.65, 15.85, 35.05, 51.75, 67.55, 81.65, 96.25, 107.35, 120.15, 130.45, 141.55, 156.85],
   alafasy: [0.65, 13.35, 26.45, 43.15, 58.65, 78.25, 94.65, 108.35, 124.75, 140.75, 157.15, 173.15],
-  surayhi: [0.65, 16.55, 32.85, 47.95, 65.45, 79.45, 94.75, 109.35, 126.05, 140.95, 158.35, 172.95],
+  surayhi: [1.15, 19.31, 38.2, 55.37, 74.68, 89.91, 106.58, 122.21, 141.15, 158.31, 176.22, 191.0],
   makkah: [0.65, 10.65, 25.35, 43.35, 64.05, 82.35, 101.25, 117.95, 135.75, 150.65, 169.95, 179.95],
   madinah: [1.4, 23.0, 41.7, 65.4, 88.7, 108.8, 125.6, 144.5, 161.5, 171.2, 182.0, 188.9],
   qatami: [0.65, 14.55, 27.95, 38.95, 48.75, 59.55, 68.45, 78.55, 89.85, 99.15, 110.75, 120.35],
@@ -59,14 +93,34 @@ export const FAJR_ADHAN_STARTS: Partial<Record<AudioPresetId, number[]>> = {
   alafasy: [1.35, 6.55, 21.35, 36.05, 52.35, 68.25, 81.85, 94.65, 106.05, 117.25, 129.65, 141.75, 158.15, 170.65],
 };
 
-/** Exact phrase start times for each bundled Dua after Adhan MP3 (all include +0.45s clean lead-in). */
+/** Exact phrase start times measured directly from acoustic silence boundaries in each Dua MP3. */
 export const DUA_STARTS: Record<DuaPresetId, number[]> = {
-  classic: [0.45, 5.2, 9.2, 14.8, 20.6],
-  afasy: [0.45, 3.8, 6.4, 10.1, 12.6],
-  shaarawy: [0.45, 10.5, 22.0, 38.0, 56.0],
+  classic: [1.0, 7.88, 11.73, 16.97],
+  afasy: [0.68, 4.23, 6.84, 10.58],
+  shaarawy: [
+    1.77, 6.33, 9.53, 12.6, 16.33, 21.45, 23.99, 27.29, 30.17, 36.74, 42.95, 50.1, 51.9, 54.14,
+    56.86, 60.09, 62.5,
+  ],
+};
+
+export const DUA_DURATIONS_SEC: Record<DuaPresetId, number> = {
+  classic: 24.8,
+  afasy: 14.7,
+  shaarawy: 70.0,
+};
+
+export const ADHAN_DURATIONS_SEC: Record<AudioPresetId, number> = {
+  dosari: 183,
+  alafasy: 189,
+  surayhi: 207,
+  makkah: 194,
+  madinah: 208,
+  qatami: 133,
+  slimane: 196,
 };
 
 const VOICE_SYNC_LAG_SEC = 0.45;
+const DUA_SYNC_LAG_SEC = 0.12;
 
 export function getAdhanPhraseAtTime(
   presetId: AudioPresetId,
@@ -93,8 +147,9 @@ export function getDuaPhraseAtTime(
   duaPresetId: DuaPresetId,
   currentSec: number
 ): { phrases: string[]; index: number } {
+  const phrases = DUA_PHRASES_BY_PRESET[duaPresetId] ?? DUA_CLASSIC_PHRASES;
   const starts = DUA_STARTS[duaPresetId] ?? DUA_STARTS.classic;
-  const adjustedSec = Math.max(0, currentSec - 0.3);
+  const adjustedSec = Math.max(0, currentSec - DUA_SYNC_LAG_SEC);
   let active = 0;
   for (let i = 0; i < starts.length; i++) {
     if (adjustedSec >= starts[i]) {
@@ -103,5 +158,5 @@ export function getDuaPhraseAtTime(
       break;
     }
   }
-  return { phrases: DUA_PHRASES, index: active };
+  return { phrases, index: Math.min(active, phrases.length - 1) };
 }

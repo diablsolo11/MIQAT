@@ -160,10 +160,10 @@ export function SplashScreen({ onDone }: SplashScreenProps) {
           aria-label="REDFOX"
           className="relative w-9 h-9 sm:w-10 sm:h-10 mb-2.5 pointer-events-none"
         >
-          {/* Subtle warm bevel highlight along bottom-right carved lip */}
+          {/* Subtle warm gold bevel highlight along bottom-right carved lip */}
           <span
             aria-hidden="true"
-            className="absolute inset-0 translate-x-[0.8px] translate-y-[0.8px] bg-[#dfc890]/28"
+            className="absolute inset-0 translate-x-[0.9px] translate-y-[0.9px] bg-[#f6e3ad]/50"
             style={{
               WebkitMaskImage: "url('/assets/redfox-engraved.png')",
               maskImage: "url('/assets/redfox-engraved.png')",
@@ -178,7 +178,7 @@ export function SplashScreen({ onDone }: SplashScreenProps) {
           {/* Deep obsidian top-left shadow cavity */}
           <span
             aria-hidden="true"
-            className="absolute inset-0 -translate-x-[0.9px] -translate-y-[0.9px] bg-[#010e0b]/92"
+            className="absolute inset-0 -translate-x-[1px] -translate-y-[1px] bg-[#010b08]/95"
             style={{
               WebkitMaskImage: "url('/assets/redfox-engraved.png')",
               maskImage: "url('/assets/redfox-engraved.png')",
@@ -190,10 +190,10 @@ export function SplashScreen({ onDone }: SplashScreenProps) {
               maskPosition: 'center',
             }}
           />
-          {/* Recessed carved stone interior */}
+          {/* Recessed brushed antique gold interior */}
           <span
             aria-hidden="true"
-            className="absolute inset-0 bg-gradient-to-br from-[#021410] via-[#062921] to-[#114438]/90 opacity-95"
+            className="absolute inset-0 bg-gradient-to-br from-[#6f5420] via-[#b8913f] to-[#ebd292] opacity-95"
             style={{
               WebkitMaskImage: "url('/assets/redfox-engraved.png')",
               maskImage: "url('/assets/redfox-engraved.png')",

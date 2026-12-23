@@ -34,6 +34,7 @@ interface MiqatNativeBridge {
   isDndAccessGranted?: () => boolean;
   requestDndPermission?: () => void;
   requestNotificationPermission?: () => void;
+  requestOnboardingPermissions?: () => void;
   updateNextPrayerNotification?: (
     label: string,
     timeHHMM: string,
@@ -48,8 +49,8 @@ declare global {
   }
 }
 
-/** Adhan vibration: 3 consecutive pulses, EACH lasting 1 second (1000ms). */
-const ADHAN_VIBRATION_PATTERN = [1000, 400, 1000, 400, 1000];
+/** Adhan vibration: 3 pulses of 2 seconds each separated by 0.5 second pauses. */
+const ADHAN_VIBRATION_PATTERN = [2000, 500, 2000, 500, 2000];
 
 /** Pre-prayer & Iqamah vibration: 1 single continuous 1-second pulse. */
 const REMINDER_VIBRATION_PATTERN = [1000];
@@ -135,6 +136,19 @@ export function requestNotificationPermission(): void {
   }
 }
 
+/** Chains Notifications -> Location -> Battery Optimization prompts cleanly inside the APK. */
+export function requestOnboardingPermissions(): boolean {
+  try {
+    if (typeof window.MiqatNative?.requestOnboardingPermissions === 'function') {
+      window.MiqatNative.requestOnboardingPermissions();
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
 /** Returns whether Android has granted Do Not Disturb (DND) policy access to this app. */
 export function isDndAccessGranted(): boolean {
   try {
@@ -166,7 +180,7 @@ export function getPhoneRingerMode(): RingerMode {
   return 'normal';
 }
 
-/** Vibrates 3 consecutive times across 4 seconds (for Adhan). */
+/** Vibrates 3 times for 2 seconds each with 0.5-second pauses (for Adhan). */
 export function vibrateAdhanPattern(): void {
   try {
     if (typeof window.MiqatNative?.vibrateAdhan === 'function') {

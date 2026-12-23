@@ -21,6 +21,7 @@ export interface AdhanOverlayState {
   phase: 'adhan' | 'dua';
   progress: number; // 0..1
   currentSec: number; // exact playback position in seconds
+  silentMode?: boolean;
 }
 
 interface AdhanOverlayModalProps {
@@ -28,7 +29,7 @@ interface AdhanOverlayModalProps {
   onStop: () => void;
 }
 
-const SLOT_HEIGHT_PX = 86;
+const SLOT_HEIGHT_PX = 96;
 
 export function AdhanOverlayModal({ state, onStop }: AdhanOverlayModalProps) {
   const [sceneIndex, setSceneIndex] = useState(0);
@@ -97,7 +98,15 @@ export function AdhanOverlayModal({ state, onStop }: AdhanOverlayModalProps) {
             <span className="w-[3px] h-full rounded-full bg-[#7fe6cc] origin-bottom adhan-eq-2" />
             <span className="w-[3px] h-full rounded-full bg-[#7fe6cc] origin-bottom adhan-eq-3" />
           </span>
-          <span>{state.phase === 'dua' ? 'دعاء بعد الأذان' : 'حان الآن وقت الصلاة'}</span>
+          <span>
+            {state.phase === 'dua'
+              ? state.silentMode
+                ? 'دعاء بعد الأذان · صامت'
+                : 'دعاء بعد الأذان'
+              : state.silentMode
+              ? 'حان الآن وقت الصلاة · اهتزاز فقط'
+              : 'حان الآن وقت الصلاة'}
+          </span>
         </div>
 
         <h2 className="font-display text-4xl sm:text-5xl font-bold text-[#f6f1e4] mt-2 leading-tight">
@@ -141,7 +150,7 @@ export function AdhanOverlayModal({ state, onStop }: AdhanOverlayModalProps) {
                   <p
                     className={`font-display leading-snug transition-all duration-[900ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
                       state.phase === 'dua'
-                        ? 'text-2xl sm:text-3xl font-bold'
+                        ? 'text-xl sm:text-2xl font-bold'
                         : 'text-[26px] sm:text-[38px] font-bold'
                     } ${
                       isCurrent
