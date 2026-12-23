@@ -56,6 +56,8 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [section, setSection] = useState<SettingsSection>('adhan');
   const sectionIdx = SECTION_TABS.findIndex((t) => t.id === section);
+  // Reverse visual slide order to match RTL tab bar: [التنبيهات (2), المواقيت (1), الأذان (0)]
+  const trackPos = SECTION_TABS.length - 1 - sectionIdx;
   const touchStartRef = useRef<{ x: number; y: number; active: boolean } | null>(null);
   const [dragOffsetPx, setDragOffsetPx] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -84,9 +86,9 @@ export function SettingsModal({
         return;
       }
     }
-    // Gentle resistance at edges
-    const atStart = sectionIdx === 0 && dx > 0;
-    const atEnd = sectionIdx === SECTION_TABS.length - 1 && dx < 0;
+    // Gentle resistance at edges (rightmost tab = 0 pulling left, leftmost tab = last pulling right)
+    const atStart = sectionIdx === 0 && dx < 0;
+    const atEnd = sectionIdx === SECTION_TABS.length - 1 && dx > 0;
     setDragOffsetPx(atStart || atEnd ? dx * 0.28 : dx);
   };
 
@@ -94,9 +96,9 @@ export function SettingsModal({
     const start = touchStartRef.current;
     touchStartRef.current = null;
     if (start?.active) {
-      if (dragOffsetPx < -52 && sectionIdx < SECTION_TABS.length - 1) {
+      if (dragOffsetPx > 52 && sectionIdx < SECTION_TABS.length - 1) {
         setSection(SECTION_TABS[sectionIdx + 1].id);
-      } else if (dragOffsetPx > 52 && sectionIdx > 0) {
+      } else if (dragOffsetPx < -52 && sectionIdx > 0) {
         setSection(SECTION_TABS[sectionIdx - 1].id);
       }
     }
@@ -178,11 +180,11 @@ export function SettingsModal({
               dragging ? '' : 'transition-transform duration-[340ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
             }`}
             style={{
-              transform: `translate3d(calc(-${sectionIdx * (100 / 3)}% + ${dragOffsetPx}px), 0, 0)`,
+              transform: `translate3d(calc(-${trackPos * (100 / 3)}% + ${dragOffsetPx}px), 0, 0)`,
             }}
           >
             {/* TAB 1: الأذان والمؤذن */}
-            <div dir="rtl" className="w-1/3 h-full overflow-y-auto px-5 sm:px-6 py-5 pb-safe">
+            <div dir="rtl" className="order-3 w-1/3 h-full overflow-y-auto px-5 sm:px-6 py-5 pb-safe">
               <div className="space-y-6">
               <section className="space-y-3">
                 <div>
@@ -244,7 +246,7 @@ export function SettingsModal({
             </div>
 
             {/* TAB 2: المواقيت والموقع */}
-            <div dir="rtl" className="w-1/3 h-full overflow-y-auto px-5 sm:px-6 py-5 pb-safe">
+            <div dir="rtl" className="order-2 w-1/3 h-full overflow-y-auto px-5 sm:px-6 py-5 pb-safe">
               <div className="space-y-6">
               <section className="space-y-3">
                 <h3 className="text-sm font-semibold text-[#16221f] dark:text-[#eef2f0]">
@@ -377,7 +379,7 @@ export function SettingsModal({
             </div>
 
             {/* TAB 3: التنبيهات والدعاء والإقامة */}
-            <div dir="rtl" className="w-1/3 h-full overflow-y-auto px-5 sm:px-6 py-5 pb-safe">
+            <div dir="rtl" className="order-1 w-1/3 h-full overflow-y-auto px-5 sm:px-6 py-5 pb-safe">
               <div className="space-y-5">
               {/* Pre-prayer approaching reminder */}
               <section className="space-y-3 pb-5 border-b border-[#f0eee9] dark:border-[#1d2732]">

@@ -38,6 +38,7 @@ import {
   stopNativePlayback,
   updateNextPrayerNotification,
   setNativeWidgetCity,
+  updateNativeWidgetMeta,
   vibrateAdhanPattern,
   vibrateReminderPattern,
   type NativeScheduledAlarm,
@@ -270,15 +271,20 @@ export default function App() {
     }
   }, [handleDetectLocation]);
 
-  // Listen for native Android location permission grant and immediately detect the user's location
+  // Listen for native Android location permission grant and widget Qibla deep-link
   useEffect(() => {
     const onLocationGranted = () => {
       autoLocatedRef.current = true;
       void handleDetectLocation(false);
     };
+    const onOpenQibla = () => {
+      setActiveTab('qibla');
+    };
     window.addEventListener('miqat:location-granted', onLocationGranted);
+    window.addEventListener('miqat:open-qibla', onOpenQibla);
     return () => {
       window.removeEventListener('miqat:location-granted', onLocationGranted);
+      window.removeEventListener('miqat:open-qibla', onOpenQibla);
     };
   }, [handleDetectLocation]);
 
@@ -530,21 +536,38 @@ export default function App() {
       targetEpochMs,
       notifProgressBucket
     );
-    const widgetCity = city.municipalityAr
-      ? `${city.municipalityAr}${city.wilayaAr ? ` · ${city.wilayaAr}` : ''}`
-      : city.nameAr;
-    setNativeWidgetCity(widgetCity);
+    const cityLabel = `${city.nameAr}${city.wilayaCode ? ` (${city.wilayaCode})` : ''}`;
+    const subCity = city.municipalityAr || city.cityDetailAr ? formatDetailedLocationAr(city) : city.countryAr;
+    const dateLine = `${todaySchedule.hijriLabel} · ${todaySchedule.gregorianLabel}`;
+    const muezzinLabel =
+      AUDIO_PRESETS.find((p) => p.id === settings.audioPreset)?.labelAr ?? 'أذان الشيخ ياسر الدوسري';
+    const remFrac = Math.max(0.01, 1 - nextPrayer.progressPercent / 100);
+    const totalWindowSec = Math.round(nextPrayer.remainingSeconds / remFrac);
+    const prevEpochMs = targetEpochMs - totalWindowSec * 1000;
+
+    setNativeWidgetCity(cityLabel);
+    updateNativeWidgetMeta({
+      cityLabel,
+      subCity,
+      dateLine,
+      qiblaDeg: qiblaDegrees,
+      muezzinLabel,
+      prevEpochMs,
+    });
   }, [
     nextPrayer.key,
     nextPrayer.timeHHMM,
     nextPrayer.isTomorrow,
+    nextPrayer.progressPercent,
+    nextPrayer.remainingSeconds,
     notifProgressBucket,
     todaySchedule.dateKey,
+    todaySchedule.hijriLabel,
+    todaySchedule.gregorianLabel,
     tomorrowSchedule.dateKey,
-    city.timezone,
-    city.municipalityAr,
-    city.wilayaAr,
-    city.nameAr,
+    city,
+    settings.audioPreset,
+    qiblaDegrees,
   ]);
 
   const handlePreviewAudio = useCallback(

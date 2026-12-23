@@ -57,8 +57,47 @@ export const AUDIO_PRESETS: AudioPreset[] = [
 ];
 
 let activeAudioEl: HTMLAudioElement | null = null;
+let activeFadeTimer: number | null = null;
+
+function clearFadeTimer(): void {
+  if (activeFadeTimer !== null) {
+    window.clearInterval(activeFadeTimer);
+    activeFadeTimer = null;
+  }
+}
+
+function fadeInAudioVolume(audio: HTMLAudioElement, targetVol: number, durationMs = 200): void {
+  clearFadeTimer();
+  const safeTarget = Math.max(0.05, Math.min(1, targetVol));
+  try {
+    audio.volume = 0;
+  } catch {
+    return;
+  }
+  const steps = 8;
+  const stepMs = Math.max(16, Math.round(durationMs / steps));
+  let step = 0;
+  activeFadeTimer = window.setInterval(() => {
+    if (activeAudioEl !== audio) {
+      clearFadeTimer();
+      return;
+    }
+    step += 1;
+    const t = Math.min(1, step / steps);
+    try {
+      audio.volume = safeTarget * t * t;
+    } catch {
+      clearFadeTimer();
+      return;
+    }
+    if (step >= steps) {
+      clearFadeTimer();
+    }
+  }, stepMs);
+}
 
 function releaseAudioElement(audio: HTMLAudioElement): void {
+  clearFadeTimer();
   try {
     audio.pause();
     audio.currentTime = 0;
@@ -70,6 +109,7 @@ function releaseAudioElement(audio: HTMLAudioElement): void {
 }
 
 export function stopAdhanPlayback(): void {
+  clearFadeTimer();
   if (activeAudioEl) {
     const el = activeAudioEl;
     activeAudioEl = null;
@@ -92,8 +132,9 @@ export async function playAdhanAudio(
   const src = isFajr && preset.fajrUrl ? preset.fajrUrl : preset.url;
 
   try {
+    const targetVol = Math.max(0.05, Math.min(1, volume));
     const audio = new Audio(src);
-    audio.volume = Math.max(0.05, Math.min(1, volume));
+    audio.volume = 0;
     audio.preload = 'auto';
     activeAudioEl = audio;
 
@@ -122,6 +163,7 @@ export async function playAdhanAudio(
     }, { once: true });
 
     await audio.play();
+    fadeInAudioVolume(audio, targetVol, 220);
     return true;
   } catch {
     if (activeAudioEl) activeAudioEl = null;
@@ -199,8 +241,9 @@ export async function playReminderSignal(
       ? getDuaAudioPath(duaPresetId)
       : IQAMAH_AUDIO_PATH;
   try {
+    const targetVol = Math.max(0.1, Math.min(1, volume));
     const audio = new Audio(src);
-    audio.volume = Math.max(0.1, Math.min(1, volume));
+    audio.volume = 0;
     audio.preload = 'auto';
     activeAudioEl = audio;
     if (onProgress) {
@@ -221,6 +264,7 @@ export async function playReminderSignal(
       onEnded?.();
     }, { once: true });
     await audio.play();
+    fadeInAudioVolume(audio, targetVol, 180);
   } catch {
     if (activeAudioEl) {
       const el = activeAudioEl;

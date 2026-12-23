@@ -42,6 +42,14 @@ interface MiqatNativeBridge {
     progressPercent?: number
   ) => void;
   setWidgetCity?: (cityLabel: string) => void;
+  updateWidgetMeta?: (
+    cityLabel: string,
+    subCity: string,
+    dateLine: string,
+    qiblaDeg: number,
+    muezzinLabel: string,
+    prevEpochMs: number
+  ) => void;
 }
 
 declare global {
@@ -99,6 +107,29 @@ export function setNativeWidgetCity(cityLabel: string): void {
     if (cityLabel.trim()) {
       window.MiqatNative?.setWidgetCity?.(cityLabel.trim());
     }
+  } catch {
+    // ignore
+  }
+}
+
+/** Pushes full hero metadata (city, dates, Qibla degree, muezzin, prev-prayer epoch) to the home-screen widget. */
+export function updateNativeWidgetMeta(meta: {
+  cityLabel: string;
+  subCity: string;
+  dateLine: string;
+  qiblaDeg: number;
+  muezzinLabel: string;
+  prevEpochMs: number;
+}): void {
+  try {
+    window.MiqatNative?.updateWidgetMeta?.(
+      meta.cityLabel,
+      meta.subCity,
+      meta.dateLine,
+      Math.round(meta.qiblaDeg),
+      meta.muezzinLabel,
+      meta.prevEpochMs
+    );
   } catch {
     // ignore
   }
