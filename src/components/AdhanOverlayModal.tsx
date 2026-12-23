@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Square } from 'lucide-react';
-import { getAdhanPhraseAtTime } from '../data/adhanTimings';
-import type { AudioPresetId } from '../types';
+import { getAdhanPhraseAtTime, getDuaPhraseAtTime } from '../data/adhanTimings';
+import type { AudioPresetId, DuaPresetId } from '../types';
 
 const MOSQUE_SCENES = [
   '/assets/mosques/mosque_1.jpg',
@@ -10,15 +10,13 @@ const MOSQUE_SCENES = [
   '/assets/mosques/mosque_4.jpg',
 ];
 
-const DUA_AFTER_ADHAN_TEXT =
-  'اللَّهُمَّ رَبَّ هَذِهِ الدَّعْوَةِ التَّامَّةِ، وَالصَّلَاةِ الْقَائِمَةِ، آتِ مُحَمَّدًا الْوَسِيلَةَ وَالْفَضِيلَةَ، وَابْعَثْهُ مَقَامًا مَحْمُودًا الَّذِي وَعَدْتَهُ';
-
 export interface AdhanOverlayState {
   prayerLabel: string;
   timeHHMM: string;
   cityLabel: string;
   muezzinLabel: string;
   presetId: AudioPresetId;
+  duaPresetId?: DuaPresetId;
   isFajr: boolean;
   phase: 'adhan' | 'dua';
   progress: number; // 0..1
@@ -29,6 +27,8 @@ interface AdhanOverlayModalProps {
   state: AdhanOverlayState | null;
   onStop: () => void;
 }
+
+const SLOT_HEIGHT_PX = 86;
 
 export function AdhanOverlayModal({ state, onStop }: AdhanOverlayModalProps) {
   const [sceneIndex, setSceneIndex] = useState(0);
@@ -43,20 +43,18 @@ export function AdhanOverlayModal({ state, onStop }: AdhanOverlayModalProps) {
 
   if (!state) return null;
 
-  const { phrases, index: activeIdx } = getAdhanPhraseAtTime(
-    state.presetId,
-    state.isFajr,
-    state.currentSec
-  );
-  const prevPhrase = activeIdx > 0 ? phrases[activeIdx - 1] : null;
-  const currentPhrase = phrases[activeIdx];
-  const nextPhrase = activeIdx < phrases.length - 1 ? phrases[activeIdx + 1] : null;
+  const { phrases, index: activeIdx } =
+    state.phase === 'dua'
+      ? getDuaPhraseAtTime(state.duaPresetId ?? 'classic', state.currentSec)
+      : getAdhanPhraseAtTime(state.presetId, state.isFajr, state.currentSec);
+
+  const offsetY = -(activeIdx * SLOT_HEIGHT_PX);
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`أذان صلاة ${state.prayerLabel}`}
+      aria-label={state.phase === 'dua' ? 'دعاء بعد الأذان' : `أذان صلاة ${state.prayerLabel}`}
       className="fixed inset-0 z-[90] flex flex-col justify-between overflow-hidden touch-none select-none overscroll-none bg-[#061814] text-white"
     >
       {/* Cross-fading mosque photography with smooth GPU Ken Burns motion */}
@@ -112,38 +110,64 @@ export function AdhanOverlayModal({ state, onStop }: AdhanOverlayModalProps) {
         </p>
       </header>
 
-      {/* Live voice-synced Adhan / Dua calligraphy */}
-      <div className="relative z-10 px-6 sm:px-10 max-w-xl mx-auto text-center my-auto py-6 pointer-events-none">
-        {state.phase === 'adhan' ? (
-          <div className="space-y-5">
-            <p className="font-display text-xl sm:text-2xl text-white/35 transition-all duration-500 min-h-[2rem]">
-              {prevPhrase ?? ''}
-            </p>
-            <p
-              key={activeIdx}
-              className="font-display text-3xl sm:text-[44px] font-bold leading-relaxed text-[#f7f2e5] drop-shadow-[0_4px_24px_rgba(0,0,0,0.55)] splash-title-in"
-            >
-              {currentPhrase}
-            </p>
-            <p className="font-display text-xl sm:text-2xl text-white/45 transition-all duration-500 min-h-[2rem]">
-              {nextPhrase ?? ''}
-            </p>
-
-            {/* Smooth phrase progress bar */}
-            <div className="pt-4 max-w-[240px] mx-auto">
-              <div className="h-1 w-full rounded-full bg-white/15 overflow-hidden">
+      {/* Silky-smooth continuous gliding lyrics/calligraphy viewport (no popping or jumping!) */}
+      <div className="relative z-10 px-6 sm:px-10 max-w-2xl w-full mx-auto my-auto flex flex-col items-center pointer-events-none">
+        <div
+          className="relative w-full overflow-hidden"
+          style={{
+            height: `${SLOT_HEIGHT_PX * 3}px`,
+            WebkitMaskImage:
+              'linear-gradient(to bottom, transparent 0%, black 22%, black 78%, transparent 100%)',
+            maskImage:
+              'linear-gradient(to bottom, transparent 0%, black 22%, black 78%, transparent 100%)',
+          }}
+        >
+          <div
+            className="absolute inset-x-0 will-change-transform transition-transform duration-[900ms] ease-[cubic-bezier(0.22,1,0.36,1)]"
+            style={{
+              top: `${SLOT_HEIGHT_PX}px`,
+              transform: `translate3d(0, ${offsetY}px, 0)`,
+            }}
+          >
+            {phrases.map((phrase, idx) => {
+              const dist = Math.abs(idx - activeIdx);
+              const isCurrent = dist === 0;
+              return (
                 <div
-                  className="h-full rounded-full bg-gradient-to-l from-[#58d2b6] to-[#dfc890] transition-[width] duration-300 ease-linear"
-                  style={{ width: `${Math.round(Math.max(2, state.progress * 100))}%` }}
-                />
-              </div>
-            </div>
+                  key={`${state.phase}-${idx}`}
+                  className="flex items-center justify-center text-center px-2"
+                  style={{ height: `${SLOT_HEIGHT_PX}px` }}
+                >
+                  <p
+                    className={`font-display leading-snug transition-all duration-[900ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                      state.phase === 'dua'
+                        ? 'text-2xl sm:text-3xl font-bold'
+                        : 'text-[26px] sm:text-[38px] font-bold'
+                    } ${
+                      isCurrent
+                        ? 'text-[#f7f2e5] opacity-100 scale-100 drop-shadow-[0_4px_24px_rgba(0,0,0,0.55)]'
+                        : dist === 1
+                        ? 'text-white opacity-38 scale-[0.84]'
+                        : 'text-white opacity-0 scale-[0.76]'
+                    }`}
+                  >
+                    {phrase}
+                  </p>
+                </div>
+              );
+            })}
           </div>
-        ) : (
-          <p className="font-display text-2xl sm:text-3xl font-bold leading-[1.95] text-[#f7f2e5] drop-shadow-[0_4px_24px_rgba(0,0,0,0.55)] splash-title-in">
-            {DUA_AFTER_ADHAN_TEXT}
-          </p>
-        )}
+        </div>
+
+        {/* Smooth audio progress bar */}
+        <div className="pt-6 w-full max-w-[240px]">
+          <div className="h-1 w-full rounded-full bg-white/15 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-gradient-to-l from-[#58d2b6] to-[#dfc890] transition-[width] duration-300 ease-linear"
+              style={{ width: `${Math.round(Math.max(2, state.progress * 100))}%` }}
+            />
+          </div>
+        </div>
       </div>
 
       {/* Quiet footer: muezzin name only (no accidental stop button here) */}

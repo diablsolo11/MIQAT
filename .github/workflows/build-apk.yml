@@ -61,6 +61,7 @@ jobs:
               '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />',
               '    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />',
               '    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />',
+              '    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />',
               '    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />',
           ]
           missing = [p for p in perms if p.strip() not in m]
@@ -137,7 +138,7 @@ jobs:
           if hero_src.exists():
               shutil.copyfile(hero_src, drawable_nodpi_dir / "notif_hero_bg.png")
 
-          # Fallback background matching the app's dark emerald hero card
+          # Full-bleed fallback background matching the app's dark emerald hero card (no cutout corners)
           (drawable_dir / "notif_bg.xml").write_text(textwrap.dedent("""\
           <?xml version="1.0" encoding="utf-8"?>
           <shape xmlns:android="http://schemas.android.com/apk/res/android"
@@ -148,10 +149,6 @@ jobs:
                   android:centerColor="#FF082620"
                   android:endColor="#FF061613"
                   android:type="linear" />
-              <corners android:radius="20dp" />
-              <stroke
-                  android:width="1dp"
-                  android:color="#3D58D2B6" />
           </shape>
           """), encoding="utf-8")
 
@@ -866,6 +863,7 @@ jobs:
                       fullScreenIntent.putExtra("muezzinLabel", muezzinLabel != null ? muezzinLabel : "");
                       fullScreenIntent.putExtra("isFajr", isFajr);
                       fullScreenIntent.putExtra("audioAsset", audioAsset != null ? audioAsset : "");
+                      fullScreenIntent.putExtra("duaAsset", duaAsset != null ? duaAsset : "");
                   }
 
                   Notification notif = AlarmReceiver.buildNotification(this, activeNotifId, title, body, true, fullScreenIntent);
@@ -1106,14 +1104,6 @@ jobs:
                           bigRv.setChronometerCountDown(R.id.notif_chronometer, true);
                       }
 
-                      RemoteViews compactRv = new RemoteViews(context.getPackageName(), R.layout.notif_next_prayer_compact);
-                      compactRv.setTextViewText(R.id.notif_prayer_name, prayerLabel);
-                      compactRv.setTextViewText(R.id.notif_prayer_time, timeHHMM);
-                      compactRv.setChronometer(R.id.notif_chronometer, chronoBase, null, running);
-                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                          compactRv.setChronometerCountDown(R.id.notif_chronometer, true);
-                      }
-
                       Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                           ? new Notification.Builder(context, NEXT_CHANNEL_ID)
                           : new Notification.Builder(context);
@@ -1131,8 +1121,9 @@ jobs:
                           .setPriority(Notification.PRIORITY_LOW);
 
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                          builder.setCustomContentView(compactRv);
+                          builder.setCustomContentView(bigRv);
                           builder.setCustomBigContentView(bigRv);
+                          builder.setCustomHeadsUpContentView(bigRv);
                       } else {
                           builder.setContent(bigRv);
                       }
@@ -1316,6 +1307,7 @@ jobs:
           import android.view.animation.AlphaAnimation;
           import android.view.animation.Animation;
           import android.view.animation.AnimationSet;
+          import android.view.animation.DecelerateInterpolator;
           import android.view.animation.LinearInterpolator;
           import android.view.animation.ScaleAnimation;
           import android.widget.Button;
@@ -1368,21 +1360,31 @@ jobs:
                   "لَا إِلَهَ إِلَّا اللَّهُ"
               };
 
-              private static final double[] STARTS_DOSARI_REG = new double[]{0.0, 15.2, 34.4, 51.1, 66.9, 81.0, 95.6, 106.7, 119.5, 129.8, 140.9, 156.2};
-              private static final double[] STARTS_DOSARI_FAJR = new double[]{0.6, 18.0, 36.4, 52.0, 69.2, 82.3, 96.0, 106.0, 115.7, 124.0, 134.8, 146.8, 158.0, 167.3};
-              private static final double[] STARTS_ALAFASY_REG = new double[]{0.0, 12.7, 25.8, 42.5, 58.0, 77.6, 94.0, 107.7, 124.1, 140.1, 156.5, 172.5};
-              private static final double[] STARTS_ALAFASY_FAJR = new double[]{0.7, 5.9, 20.7, 35.4, 51.7, 67.6, 81.2, 94.0, 105.4, 116.6, 129.0, 141.1, 157.5, 170.0};
-              private static final double[] STARTS_SURAYHI = new double[]{0.0, 15.9, 32.2, 47.3, 64.8, 78.8, 94.1, 108.7, 125.4, 140.3, 157.7, 172.3};
-              private static final double[] STARTS_MAKKAH = new double[]{0.0, 10.0, 24.7, 42.7, 63.4, 81.7, 100.6, 117.3, 135.1, 150.0, 169.3, 179.3};
-              private static final double[] STARTS_MADINAH = new double[]{3.3, 24.9, 43.6, 67.3, 90.6, 110.7, 127.5, 146.4, 163.4, 173.1, 183.9, 190.8};
-              private static final double[] STARTS_QATAMI = new double[]{0.0, 13.9, 27.3, 38.3, 48.1, 58.9, 67.8, 77.9, 89.2, 98.5, 110.1, 119.7};
-              private static final double[] STARTS_SLIMANE = new double[]{0.1, 17.6, 33.3, 50.9, 68.8, 89.6, 106.5, 125.0, 141.9, 160.6, 178.6, 186.5};
-              private static final double VOICE_SYNC_LAG_SEC = 0.4;
+              private static final double[] STARTS_DOSARI_REG = new double[]{0.65, 15.85, 35.05, 51.75, 67.55, 81.65, 96.25, 107.35, 120.15, 130.45, 141.55, 156.85};
+              private static final double[] STARTS_DOSARI_FAJR = new double[]{1.25, 18.65, 37.05, 52.65, 69.85, 82.95, 96.65, 106.65, 116.35, 124.65, 135.45, 147.45, 158.65, 167.95};
+              private static final double[] STARTS_ALAFASY_REG = new double[]{0.65, 13.35, 26.45, 43.15, 58.65, 78.25, 94.65, 108.35, 124.75, 140.75, 157.15, 173.15};
+              private static final double[] STARTS_ALAFASY_FAJR = new double[]{1.35, 6.55, 21.35, 36.05, 52.35, 68.25, 81.85, 94.65, 106.05, 117.25, 129.65, 141.75, 158.15, 170.65};
+              private static final double[] STARTS_SURAYHI = new double[]{0.65, 16.55, 32.85, 47.95, 65.45, 79.45, 94.75, 109.35, 126.05, 140.95, 158.35, 172.95};
+              private static final double[] STARTS_MAKKAH = new double[]{0.65, 10.65, 25.35, 43.35, 64.05, 82.35, 101.25, 117.95, 135.75, 150.65, 169.95, 179.95};
+              private static final double[] STARTS_MADINAH = new double[]{1.4, 23.0, 41.7, 65.4, 88.7, 108.8, 125.6, 144.5, 161.5, 171.2, 182.0, 188.9};
+              private static final double[] STARTS_QATAMI = new double[]{0.65, 14.55, 27.95, 38.95, 48.75, 59.55, 68.45, 78.55, 89.85, 99.15, 110.75, 120.35};
+              private static final double[] STARTS_SLIMANE = new double[]{0.75, 18.25, 33.95, 51.55, 69.45, 90.25, 107.15, 125.65, 142.55, 161.25, 179.25, 187.15};
+              private static final double VOICE_SYNC_LAG_SEC = 0.45;
 
-              private static final String DUA_TEXT =
-                  "اللَّهُمَّ رَبَّ هَذِهِ الدَّعْوَةِ التَّامَّةِ، وَالصَّلَاةِ الْقَائِمَةِ، آتِ مُحَمَّدًا الْوَسِيلَةَ وَالْفَضِيلَةَ، وَابْعَثْهُ مَقَامًا مَحْمُودًا الَّذِي وَعَدْتَهُ";
+              private static final String[] DUA_PHRASES = new String[]{
+                  "اللَّهُمَّ رَبَّ هَذِهِ الدَّعْوَةِ التَّامَّةِ",
+                  "وَالصَّلَاةِ الْقَائِمَةِ",
+                  "آتِ مُحَمَّدًا الْوَسِيلَةَ وَالْفَضِيلَةَ",
+                  "وَابْعَثْهُ مَقَامًا مَحْمُودًا الَّذِي وَعَدْتَهُ",
+                  "إِنَّكَ لَا تُخْلِفُ الْمِيعَادَ"
+              };
+
+              private static final double[] DUA_STARTS_CLASSIC = new double[]{0.45, 5.2, 9.2, 14.8, 20.6};
+              private static final double[] DUA_STARTS_AFASY = new double[]{0.45, 3.8, 6.4, 10.1, 12.6};
+              private static final double[] DUA_STARTS_SHAARAWY = new double[]{0.45, 10.5, 22.0, 38.0, 56.0};
 
               private final Handler uiHandler = new Handler(Looper.getMainLooper());
+              private final DecelerateInterpolator glideInterpolator = new DecelerateInterpolator(2.1f);
               private ImageView bgImage;
               private Bitmap currentBitmap;
               private TextView phaseLabelView;
@@ -1398,6 +1400,7 @@ jobs:
               private int notifId = 0;
               private boolean isFajr = false;
               private String audioAsset = "";
+              private String duaAsset = "";
               private int sceneIdx = 0;
               private int lastPhraseIdx = -1;
               private String lastPhase = "";
@@ -1436,6 +1439,14 @@ jobs:
                   return isFajr ? STARTS_DOSARI_FAJR : STARTS_DOSARI_REG;
               }
 
+              private double[] resolveDuaStartTimes() {
+                  if (duaAsset != null) {
+                      if (duaAsset.contains("afasy")) return DUA_STARTS_AFASY;
+                      if (duaAsset.contains("shaarawy")) return DUA_STARTS_SHAARAWY;
+                  }
+                  return DUA_STARTS_CLASSIC;
+              }
+
               private int resolvePhraseIndexAtSec(double[] starts, double sec) {
                   double adjusted = Math.max(0.0, sec - VOICE_SYNC_LAG_SEC);
                   int idx = 0;
@@ -1449,6 +1460,69 @@ jobs:
                   return idx;
               }
 
+              private void glidePhraseViews(String prevText, String activeText, String nextText) {
+                  boolean isFirst = lastPhraseIdx <= 0;
+                  float shift = dp(24);
+                  prevPhraseView.animate().cancel();
+                  activePhraseView.animate().cancel();
+                  nextPhraseView.animate().cancel();
+
+                  prevPhraseView.setText(prevText);
+                  activePhraseView.setText(activeText);
+                  nextPhraseView.setText(nextText);
+
+                  if (isFirst) {
+                      prevPhraseView.setAlpha(prevText.isEmpty() ? 0f : 0.45f);
+                      prevPhraseView.setTranslationY(0f);
+                      activePhraseView.setAlpha(0.15f);
+                      activePhraseView.setTranslationY(dp(12));
+                      activePhraseView.setScaleX(0.96f);
+                      activePhraseView.setScaleY(0.96f);
+                      nextPhraseView.setAlpha(nextText.isEmpty() ? 0f : 0.56f);
+                      nextPhraseView.setTranslationY(0f);
+
+                      activePhraseView.animate()
+                          .alpha(1f)
+                          .translationY(0f)
+                          .scaleX(1f)
+                          .scaleY(1f)
+                          .setDuration(750)
+                          .setInterpolator(glideInterpolator)
+                          .start();
+                      return;
+                  }
+
+                  prevPhraseView.setAlpha(prevText.isEmpty() ? 0f : 0.16f);
+                  prevPhraseView.setTranslationY(shift * 0.85f);
+                  activePhraseView.setAlpha(0.28f);
+                  activePhraseView.setTranslationY(shift);
+                  activePhraseView.setScaleX(0.95f);
+                  activePhraseView.setScaleY(0.95f);
+                  nextPhraseView.setAlpha(nextText.isEmpty() ? 0f : 0.2f);
+                  nextPhraseView.setTranslationY(shift * 0.9f);
+
+                  prevPhraseView.animate()
+                      .alpha(prevText.isEmpty() ? 0f : 0.45f)
+                      .translationY(0f)
+                      .setDuration(720)
+                      .setInterpolator(glideInterpolator)
+                      .start();
+                  activePhraseView.animate()
+                      .alpha(1f)
+                      .translationY(0f)
+                      .scaleX(1f)
+                      .scaleY(1f)
+                      .setDuration(820)
+                      .setInterpolator(glideInterpolator)
+                      .start();
+                  nextPhraseView.animate()
+                      .alpha(nextText.isEmpty() ? 0f : 0.56f)
+                      .translationY(0f)
+                      .setDuration(760)
+                      .setInterpolator(glideInterpolator)
+                      .start();
+              }
+
               private final Runnable syncTicker = new Runnable() {
                   @Override
                   public void run() {
@@ -1457,49 +1531,61 @@ jobs:
                           return;
                       }
                       String phase = AlarmPlaybackService.activePhase;
-                      if ("dua".equals(phase)) {
-                          if (!"dua".equals(lastPhase)) {
-                              lastPhase = "dua";
+                      boolean inDua = "dua".equals(phase);
+                      if (!phase.equals(lastPhase)) {
+                          lastPhase = phase;
+                          lastPhraseIdx = -1;
+                          if (inDua) {
                               phaseLabelView.setText("دعاء بعد الأذان");
-                              prevPhraseView.setVisibility(View.GONE);
-                              nextPhraseView.setVisibility(View.GONE);
-                              progressTrack.setVisibility(View.GONE);
-                              activePhraseView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 23);
-                              activePhraseView.setText(DUA_TEXT);
-                          }
-                      } else {
-                          lastPhase = "adhan";
-                          phaseLabelView.setText("حان الآن وقت الصلاة");
-                          prevPhraseView.setVisibility(View.VISIBLE);
-                          nextPhraseView.setVisibility(View.VISIBLE);
-                          progressTrack.setVisibility(View.VISIBLE);
-                          activePhraseView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32);
-
-                          double elapsedSec = 0.0;
-                          if (AlarmPlaybackService.isPlaying && AlarmPlaybackService.activeStartMs > 0L) {
-                              elapsedSec = Math.max(0.0, (System.currentTimeMillis() - AlarmPlaybackService.activeStartMs) / 1000.0);
-                          }
-                          double[] starts = resolveStartTimes();
-                          String[] phrases = starts.length == FAJR_PHRASES.length ? FAJR_PHRASES : REGULAR_PHRASES;
-                          int idx = resolvePhraseIndexAtSec(starts, elapsedSec);
-                          if (idx != lastPhraseIdx) {
-                              lastPhraseIdx = idx;
-                              prevPhraseView.setText(idx > 0 ? phrases[idx - 1] : "");
-                              activePhraseView.setText(phrases[idx]);
-                              nextPhraseView.setText(idx < phrases.length - 1 ? phrases[idx + 1] : "");
-                              AlphaAnimation fade = new AlphaAnimation(0.25f, 1.0f);
-                              fade.setDuration(420);
-                              activePhraseView.startAnimation(fade);
-                          }
-                          int pct = AlarmPlaybackService.getCurrentProgressPercent();
-                          int trackWidth = progressTrack.getWidth();
-                          if (trackWidth > 0) {
-                              ViewGroup.LayoutParams lp = progressFill.getLayoutParams();
-                              lp.width = Math.max(dp(6), (trackWidth * Math.max(2, pct)) / 100);
-                              progressFill.setLayoutParams(lp);
+                              prevPhraseView.setVisibility(View.VISIBLE);
+                              nextPhraseView.setVisibility(View.VISIBLE);
+                              progressTrack.setVisibility(View.VISIBLE);
+                              activePhraseView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
+                              prevPhraseView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+                              nextPhraseView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+                              muezzinView.setText("دعاء الوسيلة");
+                          } else {
+                              phaseLabelView.setText("حان الآن وقت الصلاة");
+                              prevPhraseView.setVisibility(View.VISIBLE);
+                              nextPhraseView.setVisibility(View.VISIBLE);
+                              progressTrack.setVisibility(View.VISIBLE);
+                              activePhraseView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32);
+                              prevPhraseView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
+                              nextPhraseView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19);
                           }
                       }
-                      uiHandler.postDelayed(this, 250);
+
+                      double elapsedSec = 0.0;
+                      if (AlarmPlaybackService.isPlaying && AlarmPlaybackService.activeStartMs > 0L) {
+                          elapsedSec = Math.max(0.0, (System.currentTimeMillis() - AlarmPlaybackService.activeStartMs) / 1000.0);
+                      }
+                      double[] starts = inDua ? resolveDuaStartTimes() : resolveStartTimes();
+                      String[] phrases = inDua
+                          ? DUA_PHRASES
+                          : (starts.length == FAJR_PHRASES.length ? FAJR_PHRASES : REGULAR_PHRASES);
+                      int idx = resolvePhraseIndexAtSec(starts, elapsedSec);
+                      if (idx != lastPhraseIdx) {
+                          int prevIdx = lastPhraseIdx;
+                          lastPhraseIdx = idx;
+                          String pText = idx > 0 ? phrases[idx - 1] : "";
+                          String aText = phrases[idx];
+                          String nText = idx < phrases.length - 1 ? phrases[idx + 1] : "";
+                          if (prevIdx < 0) {
+                              lastPhraseIdx = 0;
+                              glidePhraseViews(pText, aText, nText);
+                              lastPhraseIdx = idx;
+                          } else {
+                              glidePhraseViews(pText, aText, nText);
+                          }
+                      }
+                      int pct = AlarmPlaybackService.getCurrentProgressPercent();
+                      int trackWidth = progressTrack.getWidth();
+                      if (trackWidth > 0) {
+                          ViewGroup.LayoutParams lp = progressFill.getLayoutParams();
+                          lp.width = Math.max(dp(6), (trackWidth * Math.max(2, pct)) / 100);
+                          progressFill.setLayoutParams(lp);
+                      }
+                      uiHandler.postDelayed(this, 160);
                   }
               };
 
@@ -1574,6 +1660,8 @@ jobs:
                   isFajr = intent.getBooleanExtra("isFajr", false);
                   String asset = intent.getStringExtra("audioAsset");
                   audioAsset = asset != null ? asset : "";
+                  String dua = intent.getStringExtra("duaAsset");
+                  duaAsset = dua != null ? dua : "";
                   String prayerLabel = intent.getStringExtra("prayerLabel");
                   String timeHHMM = intent.getStringExtra("timeHHMM");
                   String cityLabel = intent.getStringExtra("cityLabel");
@@ -1854,6 +1942,7 @@ jobs:
           package com.miqat.prayer;
 
           import android.Manifest;
+          import android.app.NotificationManager;
           import android.content.ComponentCallbacks2;
           import android.content.Context;
           import android.content.Intent;
@@ -1976,6 +2065,50 @@ jobs:
                           }
                       });
                   }
+                  @JavascriptInterface
+                  public void requestNotificationPermission() {
+                      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return;
+                      runOnUiThread(() -> {
+                          try {
+                              if (ActivityCompat.checkSelfPermission(MainActivity.this, Manifest.permission.POST_NOTIFICATIONS)
+                                  != PackageManager.PERMISSION_GRANTED) {
+                                  ActivityCompat.requestPermissions(
+                                      MainActivity.this,
+                                      new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                                      101
+                                  );
+                              }
+                          } catch (Exception ignored) {
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public boolean isDndAccessGranted() {
+                      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
+                      try {
+                          NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                          return nm == null || nm.isNotificationPolicyAccessGranted();
+                      } catch (Exception e) {
+                          return false;
+                      }
+                  }
+
+                  @JavascriptInterface
+                  public void requestDndPermission() {
+                      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return;
+                      runOnUiThread(() -> {
+                          try {
+                              NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                              if (nm != null && nm.isNotificationPolicyAccessGranted()) {
+                                  return;
+                              }
+                              Intent intent = new Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS);
+                              startActivity(intent);
+                          } catch (Exception ignored) {
+                          }
+                      });
+                  }
               }
 
               @Override
@@ -1991,12 +2124,6 @@ jobs:
                       v.setPadding(bars.left, bars.top, bars.right, bars.bottom);
                       return WindowInsetsCompat.CONSUMED;
                   });
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                      if (ActivityCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
-                          != PackageManager.PERMISSION_GRANTED) {
-                          ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.POST_NOTIFICATIONS}, 101);
-                      }
-                  }
                   if (getBridge() != null && getBridge().getWebView() != null) {
                       getBridge().getWebView().addJavascriptInterface(new MiqatNativeInterface(), "MiqatNative");
                   }

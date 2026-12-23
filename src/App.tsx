@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { AdhanOverlayModal, type AdhanOverlayState } from './components/AdhanOverlayModal';
 import { CityPickerModal } from './components/CityPickerModal';
+import { PermissionsIntroModal } from './components/PermissionsIntroModal';
 import { PrayerTimesView } from './components/PrayerTimesView';
 import { QiblaView } from './components/QiblaView';
 import { SettingsModal } from './components/SettingsModal';
@@ -26,6 +27,11 @@ import {
 import {
   getPhoneRingerMode,
   hasNativeAlarmScheduler,
+  isDndAccessGranted,
+  isIgnoringBatteryOptimizations,
+  requestDndPermission,
+  requestIgnoreBatteryOptimizations,
+  requestNotificationPermission,
   scheduleNativeAlarms,
   stopNativePlayback,
   updateNextPrayerNotification,
@@ -66,6 +72,7 @@ import type {
 
 const STORAGE_CITY = 'miqat_city_v1';
 const STORAGE_SETTINGS = 'miqat_settings_v3';
+const STORAGE_PERMS_ACK = 'miqat_permissions_intro_v1';
 
 const DEFAULT_SETTINGS: AppSettings = {
   methodId: 19, // وزارة الشؤون الدينية والأوقاف - الجزائر
@@ -131,6 +138,9 @@ export default function App() {
       ...DEFAULT_SETTINGS,
       ...saved,
       timeFormat: '24h',
+      prePrayerEnabled: true,
+      duaAfterAdhanEnabled: true,
+      iqamahEnabled: true,
       iqamahDelays: { ...DEFAULT_SETTINGS.iqamahDelays, ...(saved.iqamahDelays ?? {}) },
       alerts: { ...DEFAULT_SETTINGS.alerts, ...(saved.alerts ?? {}) },
       offsets: { ...DEFAULT_SETTINGS.offsets, ...(saved.offsets ?? {}) },
@@ -138,7 +148,17 @@ export default function App() {
   });
 
   const [showSplash, setShowSplash] = useState(true);
-  const handleSplashDone = useCallback(() => setShowSplash(false), []);
+  const [showPermissionsIntro, setShowPermissionsIntro] = useState(false);
+  const handleSplashDone = useCallback(() => {
+    setShowSplash(false);
+    try {
+      if (localStorage.getItem(STORAGE_PERMS_ACK) !== 'true') {
+        setShowPermissionsIntro(true);
+      }
+    } catch {
+      setShowPermissionsIntro(true);
+    }
+  }, []);
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -232,17 +252,38 @@ export default function App() {
     }
   }, []);
 
-  // Automatically detect the user's wilaya on first visit if no city was saved yet
+  // Automatically detect the user's wilaya on first visit after permissions notice is acknowledged
   useEffect(() => {
     if (autoLocatedRef.current) return;
-    autoLocatedRef.current = true;
     try {
+      if (localStorage.getItem(STORAGE_PERMS_ACK) !== 'true') return;
+      autoLocatedRef.current = true;
       const savedCity = localStorage.getItem(STORAGE_CITY);
       if (!savedCity) {
         void handleDetectLocation(true);
       }
     } catch {
-      void handleDetectLocation(true);
+      // wait for user acknowledgement
+    }
+  }, [handleDetectLocation]);
+
+  const handleAcknowledgePermissions = useCallback(() => {
+    try {
+      localStorage.setItem(STORAGE_PERMS_ACK, 'true');
+    } catch {
+      // ignore
+    }
+    setShowPermissionsIntro(false);
+    requestNotificationPermission();
+    void handleDetectLocation(true);
+    if (hasNativeAlarmScheduler()) {
+      window.setTimeout(() => {
+        if (!isIgnoringBatteryOptimizations()) {
+          requestIgnoreBatteryOptimizations();
+        } else if (!isDndAccessGranted()) {
+          requestDndPermission();
+        }
+      }, 900);
     }
   }, [handleDetectLocation]);
 
@@ -724,7 +765,16 @@ export default function App() {
             const dua = DUA_PRESETS.find((d) => d.id === settings.duaPreset) ?? DUA_PRESETS[0];
             setActiveAdhanBanner(`دعاء بعد الأذان · ${dua.labelAr}`);
             setAdhanOverlay((prev) =>
-              prev ? { ...prev, phase: 'dua', progress: 1, muezzinLabel: dua.labelAr } : prev
+              prev
+                ? {
+                    ...prev,
+                    phase: 'dua',
+                    progress: 0,
+                    currentSec: 0,
+                    duaPresetId: settings.duaPreset,
+                    muezzinLabel: dua.labelAr,
+                  }
+                : prev
             );
             void playReminderSignal(
               'dua',
@@ -735,7 +785,16 @@ export default function App() {
                 setAdhanOverlay(null);
               },
               'Fajr',
-              settings.duaPreset
+              settings.duaPreset,
+              (cur, dur) => {
+                if (dur > 0) {
+                  setAdhanOverlay((prev) =>
+                    prev && prev.phase === 'dua'
+                      ? { ...prev, progress: cur / dur, currentSec: cur }
+                      : prev
+                  );
+                }
+              }
             );
           } else {
             setIsPlayingAudio(false);
@@ -834,23 +893,56 @@ export default function App() {
     }));
   };
 
-  const handlePreviewDua = useCallback((duaId: DuaPresetId) => {
-    const dua = DUA_PRESETS.find((d) => d.id === duaId) ?? DUA_PRESETS[0];
-    clearSilentBannerTimer();
-    setIsPlayingAudio(true);
-    setAudioNotice(null);
-    setActiveAdhanBanner(`دعاء بعد الأذان · ${dua.labelAr}`);
-    void playReminderSignal(
-      'dua',
-      1,
-      () => {
-        setIsPlayingAudio(false);
-        setActiveAdhanBanner(null);
-      },
-      'Fajr',
-      duaId
-    );
-  }, [clearSilentBannerTimer]);
+  const handlePreviewDua = useCallback(
+    (duaId: DuaPresetId) => {
+      const dua = DUA_PRESETS.find((d) => d.id === duaId) ?? DUA_PRESETS[0];
+      const sampleKey: PrayerKey = nextPrayer.key === 'Sunrise' ? 'Dhuhr' : nextPrayer.key;
+      clearSilentBannerTimer();
+      setIsPlayingAudio(true);
+      setAudioNotice(null);
+      setActiveAdhanBanner(`دعاء بعد الأذان · ${dua.labelAr}`);
+      setAdhanOverlay({
+        prayerLabel: PRAYER_LABELS[sampleKey],
+        timeHHMM: formatTimeDisplay(nextPrayer.timeHHMM, settings.timeFormat),
+        cityLabel: city.nameAr,
+        muezzinLabel: dua.labelAr,
+        presetId: settings.audioPreset,
+        duaPresetId: duaId,
+        isFajr: false,
+        phase: 'dua',
+        progress: 0,
+        currentSec: 0,
+      });
+      void playReminderSignal(
+        'dua',
+        1,
+        () => {
+          setIsPlayingAudio(false);
+          setActiveAdhanBanner(null);
+          setAdhanOverlay(null);
+        },
+        'Fajr',
+        duaId,
+        (cur, dur) => {
+          if (dur > 0) {
+            setAdhanOverlay((prev) =>
+              prev && prev.phase === 'dua'
+                ? { ...prev, progress: cur / dur, currentSec: cur }
+                : prev
+            );
+          }
+        }
+      );
+    },
+    [
+      clearSilentBannerTimer,
+      nextPrayer.key,
+      nextPrayer.timeHHMM,
+      settings.timeFormat,
+      settings.audioPreset,
+      city.nameAr,
+    ]
+  );
 
   const handleTestReminder = (kind: 'pre' | 'dua' | 'iqamah') => {
     if (kind === 'dua') {
@@ -1063,6 +1155,11 @@ export default function App() {
       />
 
       <AdhanOverlayModal state={adhanOverlay} onStop={handleStopAudio} />
+
+      <PermissionsIntroModal
+        open={!showSplash && showPermissionsIntro}
+        onAcknowledge={handleAcknowledgePermissions}
+      />
 
       {showSplash && <SplashScreen onDone={handleSplashDone} />}
     </div>

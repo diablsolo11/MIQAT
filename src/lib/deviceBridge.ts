@@ -31,6 +31,9 @@ interface MiqatNativeBridge {
   stopPlayback?: () => void;
   isIgnoringBatteryOptimizations?: () => boolean;
   requestIgnoreBatteryOptimizations?: () => void;
+  isDndAccessGranted?: () => boolean;
+  requestDndPermission?: () => void;
+  requestNotificationPermission?: () => void;
   updateNextPrayerNotification?: (
     label: string,
     timeHHMM: string,
@@ -118,6 +121,33 @@ export function isIgnoringBatteryOptimizations(): boolean {
 export function requestIgnoreBatteryOptimizations(): void {
   try {
     window.MiqatNative?.requestIgnoreBatteryOptimizations?.();
+  } catch {
+    // ignore
+  }
+}
+
+/** Triggers Android's POST_NOTIFICATIONS runtime permission prompt inside the APK. */
+export function requestNotificationPermission(): void {
+  try {
+    window.MiqatNative?.requestNotificationPermission?.();
+  } catch {
+    // ignore
+  }
+}
+
+/** Returns whether Android has granted Do Not Disturb (DND) policy access to this app. */
+export function isDndAccessGranted(): boolean {
+  try {
+    return Boolean(window.MiqatNative?.isDndAccessGranted?.());
+  } catch {
+    return false;
+  }
+}
+
+/** Opens Android's Do Not Disturb access screen so alarms work even during DND mode. */
+export function requestDndPermission(): void {
+  try {
+    window.MiqatNative?.requestDndPermission?.();
   } catch {
     // ignore
   }

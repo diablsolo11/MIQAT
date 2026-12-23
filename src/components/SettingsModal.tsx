@@ -388,194 +388,143 @@ export function SettingsModal({
                     <button
                       type="button"
                       onClick={() => onTestReminder('pre')}
-                      className="px-3 py-1.5 rounded-xl bg-[#f3f2ed] hover:bg-[#e8e6df] dark:bg-[#1c2630] dark:hover:bg-[#25323f] text-xs font-medium whitespace-nowrap cursor-pointer"
+                      className="px-3.5 py-1.5 rounded-xl bg-[#f3f2ed] hover:bg-[#e8e6df] dark:bg-[#1c2630] dark:hover:bg-[#25323f] text-xs font-medium whitespace-nowrap cursor-pointer"
                     >
                       تجربة
                     </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateSettings({ prePrayerEnabled: !settings.prePrayerEnabled })
-                      }
-                      className={`px-3.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                        settings.prePrayerEnabled
-                          ? 'bg-[#0f5c4d] text-white dark:bg-[#22856f]'
-                          : 'bg-[#f3f2ed] text-[#5d6b66] dark:bg-[#1c2630] dark:text-[#91a0ac]'
-                      }`}
-                    >
-                      {settings.prePrayerEnabled ? 'مفعّل' : 'موقوف'}
-                    </button>
                   </div>
                 </div>
 
-                {settings.prePrayerEnabled && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs text-[#64726d] dark:text-[#91a0ac] ml-2">
-                      قبل الأذان بـ:
-                    </span>
-                    {PRE_PRAYER_OPTIONS.map((mins) => {
-                      const active = settings.prePrayerMinutes === mins;
-                      return (
-                        <button
-                          key={mins}
-                          type="button"
-                          onClick={() => onUpdateSettings({ prePrayerMinutes: mins })}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-medium tabular-nums whitespace-nowrap transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-[#0f5c4d]/12 text-[#0f5c4d] dark:bg-[#2ea88e]/18 dark:text-[#66d9be]'
-                              : 'bg-[#f4f3ef] text-[#5d6b66] hover:bg-[#ebe9e2] dark:bg-[#172029] dark:text-[#9aa9b5]'
-                          }`}
-                        >
-                          {mins} د
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-xs text-[#64726d] dark:text-[#91a0ac] ml-2">
+                    قبل الأذان بـ:
+                  </span>
+                  {PRE_PRAYER_OPTIONS.map((mins) => {
+                    const active = settings.prePrayerMinutes === mins;
+                    return (
+                      <button
+                        key={mins}
+                        type="button"
+                        onClick={() => onUpdateSettings({ prePrayerMinutes: mins })}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium tabular-nums whitespace-nowrap transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#0f5c4d]/12 text-[#0f5c4d] dark:bg-[#2ea88e]/18 dark:text-[#66d9be]'
+                            : 'bg-[#f4f3ef] text-[#5d6b66] hover:bg-[#ebe9e2] dark:bg-[#172029] dark:text-[#9aa9b5]'
+                        }`}
+                      >
+                        {mins} د
+                      </button>
+                    );
+                  })}
+                </div>
               </section>
 
-              {/* Dua after Adhan */}
+              {/* Dua after Adhan (always enabled — user chooses voice) */}
               <section className="space-y-3 pb-5 border-b border-[#f0eee9] dark:border-[#1d2732]">
-                <div className="flex items-center justify-between gap-4">
-                  <div>
-                    <div className="text-sm font-medium">دعاء بعد الأذان</div>
-                    <div className="text-xs text-[#64726d] dark:text-[#91a0ac]">
-                      يشتغل مباشرة بعد انتهاء الأذان · اضغط على أي صوت لاختياره وتشغيله
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateSettings({
-                          duaAfterAdhanEnabled: !settings.duaAfterAdhanEnabled,
-                        })
-                      }
-                      className={`px-3.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                        settings.duaAfterAdhanEnabled
-                          ? 'bg-[#0f5c4d] text-white dark:bg-[#22856f]'
-                          : 'bg-[#f3f2ed] text-[#5d6b66] dark:bg-[#1c2630] dark:text-[#91a0ac]'
-                      }`}
-                    >
-                      {settings.duaAfterAdhanEnabled ? 'مفعّل' : 'موقوف'}
-                    </button>
+                <div>
+                  <div className="text-sm font-medium">دعاء بعد الأذان</div>
+                  <div className="text-xs text-[#64726d] dark:text-[#91a0ac]">
+                    مفعّل تلقائياً بعد انتهاء الأذان · اختر الصوت المفضل لديك
                   </div>
                 </div>
 
-                {settings.duaAfterAdhanEnabled && (
-                  <div className="grid grid-cols-1 gap-2">
-                    {DUA_PRESETS.map((dua) => {
-                      const active = settings.duaPreset === dua.id;
-                      const playingThis = active && isPlayingAudio;
-                      return (
-                        <button
-                          key={dua.id}
-                          type="button"
-                          onClick={() => {
-                            if (playingThis) {
-                              onStopAudio();
-                              return;
-                            }
-                            onUpdateSettings({ duaPreset: dua.id });
-                            onPreviewDua(dua.id);
-                          }}
-                          className={`flex items-center justify-between gap-3 text-right px-4 py-2.5 rounded-xl border transition-colors cursor-pointer ${
-                            active
-                              ? 'border-[#0f5c4d] dark:border-[#36b59a] bg-[#0f5c4d]/8 dark:bg-[#2ea88e]/12'
-                              : 'border-[#e8e6df] dark:border-[#222c37] hover:bg-[#f6f5f1] dark:hover:bg-[#18212b]'
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold text-[#16221f] dark:text-[#eef2f0]">
-                              {dua.labelAr}
-                            </div>
-                            <div className="text-[11px] text-[#66746f] dark:text-[#8ea0ac] mt-0.5">
-                              {dua.subtitleAr}
-                            </div>
+                <div className="grid grid-cols-1 gap-2">
+                  {DUA_PRESETS.map((dua) => {
+                    const active = settings.duaPreset === dua.id;
+                    const playingThis = active && isPlayingAudio;
+                    return (
+                      <button
+                        key={dua.id}
+                        type="button"
+                        onClick={() => {
+                          if (playingThis) {
+                            onStopAudio();
+                            return;
+                          }
+                          onUpdateSettings({ duaPreset: dua.id });
+                          onPreviewDua(dua.id);
+                        }}
+                        className={`flex items-center justify-between gap-3 text-right px-4 py-2.5 rounded-xl border transition-colors cursor-pointer ${
+                          active
+                            ? 'border-[#0f5c4d] dark:border-[#36b59a] bg-[#0f5c4d]/8 dark:bg-[#2ea88e]/12'
+                            : 'border-[#e8e6df] dark:border-[#222c37] hover:bg-[#f6f5f1] dark:hover:bg-[#18212b]'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#16221f] dark:text-[#eef2f0]">
+                            {dua.labelAr}
                           </div>
-                          <Volume2
-                            className={`w-4 h-4 shrink-0 ${
-                              active
-                                ? 'text-[#0f5c4d] dark:text-[#5ad4b8]'
-                                : 'text-[#8b9893] dark:text-[#6e7e8a]'
-                            }`}
-                          />
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
+                          <div className="text-[11px] text-[#66746f] dark:text-[#8ea0ac] mt-0.5">
+                            {dua.subtitleAr}
+                          </div>
+                        </div>
+                        <Volume2
+                          className={`w-4 h-4 shrink-0 ${
+                            active
+                              ? 'text-[#0f5c4d] dark:text-[#5ad4b8]'
+                              : 'text-[#8b9893] dark:text-[#6e7e8a]'
+                          }`}
+                        />
+                      </button>
+                    );
+                  })}
+                </div>
               </section>
 
-              {/* Iqamah reminder */}
+              {/* Iqamah reminder (always enabled — adjusted automatically by region) */}
               <section className="space-y-3">
                 <div className="flex items-center justify-between gap-4">
                   <div>
                     <div className="text-sm font-medium">تنبيه وقت الإقامة</div>
                     <div className="text-xs text-[#64726d] dark:text-[#91a0ac]">
-                      تُضبط تلقائياً حسب منطقة {city.countryAr} · إقامة المسجد الحرام
+                      مفعّل تلقائياً حسب منطقة {city.countryAr} · إقامة المسجد الحرام
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
                     <button
                       type="button"
                       onClick={() => onTestReminder('iqamah')}
-                      className="px-3 py-1.5 rounded-xl bg-[#f3f2ed] hover:bg-[#e8e6df] dark:bg-[#1c2630] dark:hover:bg-[#25323f] text-xs font-medium whitespace-nowrap cursor-pointer"
+                      className="px-3.5 py-1.5 rounded-xl bg-[#f3f2ed] hover:bg-[#e8e6df] dark:bg-[#1c2630] dark:hover:bg-[#25323f] text-xs font-medium whitespace-nowrap cursor-pointer"
                     >
                       تجربة
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onUpdateSettings({ iqamahEnabled: !settings.iqamahEnabled })
-                      }
-                      className={`px-3.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                        settings.iqamahEnabled
-                          ? 'bg-[#0f5c4d] text-white dark:bg-[#22856f]'
-                          : 'bg-[#f3f2ed] text-[#5d6b66] dark:bg-[#1c2630] dark:text-[#91a0ac]'
-                      }`}
-                    >
-                      {settings.iqamahEnabled ? 'مفعّل' : 'موقوف'}
                     </button>
                   </div>
                 </div>
 
-                {settings.iqamahEnabled && (
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                    {OBLIGATORY_PRAYERS.map((key) => {
-                      const mins = settings.iqamahDelays[key];
-                      return (
-                        <div
-                          key={key}
-                          className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#f6f5f1] dark:bg-[#0e151b]"
-                        >
-                          <span className="text-xs font-medium">{PRAYER_LABELS[key]}</span>
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => onUpdateIqamahDelay(key, Math.max(1, mins - 1))}
-                              aria-label={`إنقاص دقيقة إقامة ${PRAYER_LABELS[key]}`}
-                              className="w-7 h-7 rounded-lg bg-white dark:bg-[#1b242e] text-xs font-bold hover:bg-[#ebe9e2] dark:hover:bg-[#26323f] cursor-pointer"
-                            >
-                              −
-                            </button>
-                            <span className="text-xs tabular-nums w-8 text-center font-medium">
-                              {mins} د
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => onUpdateIqamahDelay(key, Math.min(45, mins + 1))}
-                              aria-label={`زيادة دقيقة إقامة ${PRAYER_LABELS[key]}`}
-                              className="w-7 h-7 rounded-lg bg-white dark:bg-[#1b242e] text-xs font-bold hover:bg-[#ebe9e2] dark:hover:bg-[#26323f] cursor-pointer"
-                            >
-                              +
-                            </button>
-                          </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {OBLIGATORY_PRAYERS.map((key) => {
+                    const mins = settings.iqamahDelays[key];
+                    return (
+                      <div
+                        key={key}
+                        className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#f6f5f1] dark:bg-[#0e151b]"
+                      >
+                        <span className="text-xs font-medium">{PRAYER_LABELS[key]}</span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => onUpdateIqamahDelay(key, Math.max(1, mins - 1))}
+                            aria-label={`إنقاص دقيقة إقامة ${PRAYER_LABELS[key]}`}
+                            className="w-7 h-7 rounded-lg bg-white dark:bg-[#1b242e] text-xs font-bold hover:bg-[#ebe9e2] dark:hover:bg-[#26323f] cursor-pointer"
+                          >
+                            −
+                          </button>
+                          <span className="text-xs tabular-nums w-8 text-center font-medium">
+                            {mins} د
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onUpdateIqamahDelay(key, Math.min(45, mins + 1))}
+                            aria-label={`زيادة دقيقة إقامة ${PRAYER_LABELS[key]}`}
+                            className="w-7 h-7 rounded-lg bg-white dark:bg-[#1b242e] text-xs font-bold hover:bg-[#ebe9e2] dark:hover:bg-[#26323f] cursor-pointer"
+                          >
+                            +
+                          </button>
                         </div>
-                      );
-                    })}
-                  </div>
-                )}
+                      </div>
+                    );
+                  })}
+                </div>
               </section>
 
               {nativeBatteryAvailable && (

@@ -1,7 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 
-const REDFOX_LOGO_URL = '/assets/redfox-logo.png';
-
 interface SplashScreenProps {
   onDone: () => void;
 }
@@ -155,20 +153,66 @@ export function SplashScreen({ onDone }: SplashScreenProps) {
       {/* Bottom spacer matching screenshot proportion */}
       <div className="flex-1" aria-hidden="true" />
 
-      {/* Bottom attribution: Tightly cropped REDFOX logo + من تطوير + REDFOX */}
+      {/* Bottom attribution: Small deeply engraved REDFOX seal + من تطوير + REDFOX */}
       <div className="flex flex-col items-center pb-9 sm:pb-12 splash-credit-in">
-        <img
-          src={REDFOX_LOGO_URL}
-          alt="REDFOX"
-          className="w-16 h-16 sm:w-[72px] sm:h-[72px] mb-2 object-contain pointer-events-none drop-shadow-[0_4px_14px_rgba(220,76,42,0.3)]"
-        />
+        <div
+          role="img"
+          aria-label="REDFOX"
+          className="relative w-9 h-9 sm:w-10 sm:h-10 mb-2.5 pointer-events-none"
+        >
+          {/* Subtle warm bevel highlight along bottom-right carved lip */}
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 translate-x-[0.8px] translate-y-[0.8px] bg-[#dfc890]/28"
+            style={{
+              WebkitMaskImage: "url('/assets/redfox-engraved.png')",
+              maskImage: "url('/assets/redfox-engraved.png')",
+              WebkitMaskSize: 'contain',
+              maskSize: 'contain',
+              WebkitMaskRepeat: 'no-repeat',
+              maskRepeat: 'no-repeat',
+              WebkitMaskPosition: 'center',
+              maskPosition: 'center',
+            }}
+          />
+          {/* Deep obsidian top-left shadow cavity */}
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 -translate-x-[0.9px] -translate-y-[0.9px] bg-[#010e0b]/92"
+            style={{
+              WebkitMaskImage: "url('/assets/redfox-engraved.png')",
+              maskImage: "url('/assets/redfox-engraved.png')",
+              WebkitMaskSize: 'contain',
+              maskSize: 'contain',
+              WebkitMaskRepeat: 'no-repeat',
+              maskRepeat: 'no-repeat',
+              WebkitMaskPosition: 'center',
+              maskPosition: 'center',
+            }}
+          />
+          {/* Recessed carved stone interior */}
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 bg-gradient-to-br from-[#021410] via-[#062921] to-[#114438]/90 opacity-95"
+            style={{
+              WebkitMaskImage: "url('/assets/redfox-engraved.png')",
+              maskImage: "url('/assets/redfox-engraved.png')",
+              WebkitMaskSize: 'contain',
+              maskSize: 'contain',
+              WebkitMaskRepeat: 'no-repeat',
+              maskRepeat: 'no-repeat',
+              WebkitMaskPosition: 'center',
+              maskPosition: 'center',
+            }}
+          />
+        </div>
 
-        <span className="text-[11px] font-medium text-[#e6e1d4]/85 tracking-wide">
+        <span className="text-[10.5px] font-medium text-[#e6e1d4]/72 tracking-wide">
           من تطوير
         </span>
         <span
           dir="ltr"
-          className="mt-1 text-[13px] font-bold tracking-[0.34em] text-[#dfc890] uppercase"
+          className="mt-1 text-[12px] font-bold tracking-[0.34em] text-[#dfc890]/82 uppercase"
         >
           REDFOX
         </span>

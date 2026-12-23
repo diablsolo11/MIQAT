@@ -188,7 +188,8 @@ export async function playReminderSignal(
   volume = 0.9,
   onEnded?: () => void,
   prayerKey: ObligatoryPrayerKey = 'Fajr',
-  duaPresetId: DuaPresetId = 'classic'
+  duaPresetId: DuaPresetId = 'classic',
+  onProgress?: (currentSec: number, durationSec: number) => void
 ): Promise<void> {
   stopAdhanPlayback();
   const src =
@@ -202,6 +203,13 @@ export async function playReminderSignal(
     audio.volume = Math.max(0.1, Math.min(1, volume));
     audio.preload = 'auto';
     activeAudioEl = audio;
+    if (onProgress) {
+      audio.addEventListener('timeupdate', () => {
+        if (activeAudioEl === audio && Number.isFinite(audio.duration) && audio.duration > 0) {
+          onProgress(audio.currentTime, audio.duration);
+        }
+      });
+    }
     audio.addEventListener('ended', () => {
       if (activeAudioEl === audio) activeAudioEl = null;
       releaseAudioElement(audio);
