@@ -86,6 +86,9 @@ jobs:
                   <receiver android:name=".BootReceiver" android:exported="true">
                       <intent-filter>
                           <action android:name="android.intent.action.BOOT_COMPLETED" />
+                          <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                          <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                          <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
                           <action android:name="android.intent.action.TIME_SET" />
                           <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                       </intent-filter>
@@ -1224,6 +1227,9 @@ jobs:
               }
 
               private int resolveSilentDurationMs(String assetPath, String phase) {
+                  if ("iqamah".equals(phase)) {
+                      return 45500;
+                  }
                   if ("dua".equals(phase)) {
                       if (assetPath != null) {
                           if (assetPath.contains("shaarawy")) return 70000;
@@ -1306,6 +1312,10 @@ jobs:
                   if (title == null) title = "ميقات";
                   if (body == null) body = "";
 
+                  boolean isIqamah = audioAsset != null && audioAsset.contains("iqamah");
+                  String initialPhase = isIqamah ? "iqamah" : "adhan";
+                  String chainedDuaAsset = isIqamah ? null : duaAsset;
+
                   Intent fullScreenIntent = null;
                   if (isAdhan) {
                       fullScreenIntent = new Intent(this, AdhanActivity.class);
@@ -1315,15 +1325,21 @@ jobs:
                           Intent.FLAG_ACTIVITY_SINGLE_TOP
                       );
                       fullScreenIntent.putExtra("id", activeNotifId);
-                      fullScreenIntent.putExtra("prayerLabel", prayerLabel != null && !prayerLabel.isEmpty() ? prayerLabel : title.replace("حان الآن وقت صلاة ", ""));
+                      fullScreenIntent.putExtra("prayerLabel", prayerLabel != null && !prayerLabel.isEmpty() ? prayerLabel : title.replace("حان الآن وقت صلاة ", "").replace("الإقامة لصلاة ", ""));
                       fullScreenIntent.putExtra("timeHHMM", timeHHMM != null ? timeHHMM : "");
                       fullScreenIntent.putExtra("cityLabel", cityLabel != null ? cityLabel : "");
-                      fullScreenIntent.putExtra("muezzinLabel", muezzinLabel != null ? muezzinLabel : "");
+                      fullScreenIntent.putExtra("muezzinLabel", isIqamah ? "إقامة المسجد الحرام" : (muezzinLabel != null ? muezzinLabel : ""));
                       fullScreenIntent.putExtra("isFajr", isFajr);
                       fullScreenIntent.putExtra("audioAsset", audioAsset != null ? audioAsset : "");
-                      fullScreenIntent.putExtra("duaAsset", duaAsset != null ? duaAsset : "");
+                      fullScreenIntent.putExtra("duaAsset", chainedDuaAsset != null ? chainedDuaAsset : "");
                       fullScreenIntent.putExtra("silentMode", silentMode);
+                      fullScreenIntent.putExtra("initialPhase", initialPhase);
                   }
+
+                  activePhase = initialPhase;
+                  activeStartMs = System.currentTimeMillis();
+                  activeDurationMs = resolveSilentDurationMs(audioAsset, initialPhase);
+                  isPlaying = true;
 
                   Notification notif = AlarmReceiver.buildNotification(this, activeNotifId, title, body, true, fullScreenIntent);
                   try {
@@ -1336,10 +1352,17 @@ jobs:
                       AlarmReceiver.showNotification(this, activeNotifId, title, body, true);
                   }
 
+                  if (fullScreenIntent != null) {
+                      try {
+                          startActivity(fullScreenIntent);
+                      } catch (Exception ignored) {
+                      }
+                  }
+
                   if (silentMode) {
-                      startSilentChain(audioAsset, duaAsset, "adhan");
+                      startSilentChain(audioAsset, chainedDuaAsset, initialPhase);
                   } else {
-                      playAssetChain(audioAsset, duaAsset, "adhan");
+                      playAssetChain(audioAsset, chainedDuaAsset, initialPhase);
                   }
                   return START_NOT_STICKY;
               }
@@ -1391,10 +1414,10 @@ jobs:
               private static final String LEGACY_CHANNEL_ID = "miqat_prayer_alerts";
               public static final String NEXT_CHANNEL_ID = "miqat_next_prayer";
               private static final int NEXT_NOTIF_ID = 9001;
-              // Adhan: 3 vibrations of 2 seconds each separated by 0.5-second pauses
-              private static final long[] ADHAN_PATTERN = new long[]{0, 2000, 500, 2000, 500, 2000};
-              // Pre-prayer reminder & Iqamah: 1 single continuous 1-second vibration
-              private static final long[] REMINDER_PATTERN = new long[]{0, 1000};
+              // Adhan: 3 vibrations of 3 seconds each separated by 1-second pauses
+              private static final long[] ADHAN_PATTERN = new long[]{0, 3000, 1000, 3000, 1000, 3000};
+              // Pre-prayer reminder & Iqamah: 1 single continuous 3-second vibration
+              private static final long[] REMINDER_PATTERN = new long[]{0, 3000};
               private static PowerManager.WakeLock activeWakeLock;
 
               private static void vibratePattern(Context context, long[] pattern) {
@@ -1453,6 +1476,22 @@ jobs:
                           activeWakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "miqat:PrayerAlarm");
                           activeWakeLock.setReferenceCounted(false);
                           activeWakeLock.acquire(timeoutMs);
+                      }
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              @SuppressWarnings("deprecation")
+              private static void wakeScreenBriefly(Context context) {
+                  try {
+                      PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
+                      if (pm != null && !pm.isInteractive()) {
+                          PowerManager.WakeLock screenLock = pm.newWakeLock(
+                              PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                              "miqat:ScreenWake"
+                          );
+                          screenLock.setReferenceCounted(false);
+                          screenLock.acquire(4500L);
                       }
                   } catch (Exception ignored) {
                   }
@@ -1687,7 +1726,7 @@ jobs:
                       .setAutoCancel(!withStopButton)
                       .setOngoing(withStopButton)
                       .setVisibility(Notification.VISIBILITY_PUBLIC)
-                      .setPriority(Notification.PRIORITY_HIGH)
+                      .setPriority(fullScreenActivityIntent != null ? Notification.PRIORITY_MAX : Notification.PRIORITY_HIGH)
                       .setCategory(Notification.CATEGORY_ALARM);
 
                   if (fullScreenActivityIntent != null) {
@@ -1757,20 +1796,25 @@ jobs:
                       mode == AudioManager.RINGER_MODE_SILENT || mode == AudioManager.RINGER_MODE_VIBRATE;
 
                   boolean isAdhan = "adhan".equals(kind);
-                  long wakeMs = isAdhan ? 9000L : 2500L;
-                  long releaseMs = isAdhan ? 7800L : 1600L;
+                  boolean isIqamah = "iqamah".equals(kind);
+                  boolean showFullScreen = isAdhan || isIqamah;
+                  long wakeMs = isAdhan ? 13000L : 4800L;
+                  long releaseMs = isAdhan ? 11800L : 3600L;
 
-                  // Hold CPU awake long enough for all three 2s Adhan pulses + 0.5s pauses (7.0s) or 1s reminder pulse
+                  // Hold CPU awake long enough for all three 3s Adhan pulses + 1s pauses (11.0s) or 3s reminder/Iqamah pulse
                   acquireWakeLock(context, wakeMs);
+                  if (showFullScreen) {
+                      wakeScreenBriefly(context);
+                  }
                   if (isAdhan) {
                       vibrateAdhan(context);
                   } else {
                       vibrateReminder(context);
                   }
 
-                  // Silent/Vibrate mode: reminder & Iqamah show notification + vibrate only;
-                  // Adhan STILL opens the full-screen Adhan + Dua screen (silent, vibration only, no audio!)
-                  if (isSilentOrVibrate && !isAdhan) {
+                  // Silent/Vibrate mode: pre-prayer reminder shows notification + vibrate only;
+                  // Adhan (+ Dua) AND Iqamah ALWAYS open the full-screen screen (vibration only, no audio!)
+                  if (isSilentOrVibrate && !showFullScreen) {
                       showNotification(context, id, title, body + " · اهتزاز فقط", false);
                       new Handler(Looper.getMainLooper()).postDelayed(AlarmReceiver::releaseWakeLock, releaseMs);
                       return;
@@ -1783,13 +1827,13 @@ jobs:
                           title,
                           isSilentOrVibrate ? body + " · اهتزاز فقط" : body,
                           audioAsset,
-                          duaAsset,
-                          isAdhan,
+                          isIqamah ? null : duaAsset,
+                          showFullScreen,
                           isFajr,
                           prayerLabel,
                           timeHHMM,
                           cityLabel,
-                          muezzinLabel,
+                          isIqamah ? "إقامة المسجد الحرام" : muezzinLabel,
                           isSilentOrVibrate
                       );
                   } catch (Exception ignored) {
@@ -1887,6 +1931,17 @@ jobs:
               private static final double[] STARTS_QATAMI = new double[]{0.65, 14.55, 27.95, 38.95, 48.75, 59.55, 68.45, 78.55, 89.85, 99.15, 110.75, 120.35};
               private static final double[] STARTS_SLIMANE = new double[]{0.75, 18.25, 33.95, 51.55, 69.45, 90.25, 107.15, 125.65, 142.55, 161.25, 179.25, 187.15};
               private static final double[] STARTS_QASSAS = new double[]{1.69, 18.79, 35.3, 56.04, 74.15, 93.71, 115.88, 136.87, 158.81, 177.07, 197.53, 212.95};
+              private static final String[] IQAMAH_PHRASES = new String[]{
+                  "اللَّهُ أَكْبَرُ، اللَّهُ أَكْبَرُ",
+                  "أَشْهَدُ أَنْ لَا إِلَهَ إِلَّا اللَّهُ",
+                  "أَشْهَدُ أَنَّ مُحَمَّدًا رَسُولُ اللَّهِ",
+                  "حَيَّ عَلَى الصَّلَاةِ",
+                  "حَيَّ عَلَى الْفَلَاحِ",
+                  "قَدْ قَامَتِ الصَّلَاةُ",
+                  "قَدْ قَامَتِ الصَّلَاةُ",
+                  "اللَّهُ أَكْبَرُ، اللَّهُ أَكْبَرُ، لَا إِلَهَ إِلَّا اللَّهُ"
+              };
+              private static final double[] STARTS_IQAMAH = new double[]{0.75, 5.72, 12.16, 18.69, 25.13, 28.97, 32.89, 38.02};
               private static final double VOICE_SYNC_LAG_SEC = 0.45;
               private static final double DUA_SYNC_LAG_SEC = 0.12;
 
@@ -1951,6 +2006,7 @@ jobs:
               private String duaAsset = "";
               private int sceneIdx = 0;
               private int lastPhraseIdx = -1;
+              private int lastBarWidth = -1;
               private String lastPhase = "";
 
               public static void finishActive() {
@@ -2089,6 +2145,7 @@ jobs:
                       }
                       String phase = AlarmPlaybackService.activePhase;
                       boolean inDua = "dua".equals(phase);
+                      boolean inIqamah = "iqamah".equals(phase);
                       if (!phase.equals(lastPhase)) {
                           lastPhase = phase;
                           lastPhraseIdx = -1;
@@ -2101,6 +2158,15 @@ jobs:
                               prevPhraseView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
                               nextPhraseView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
                               muezzinView.setText("دعاء بعد الأذان");
+                          } else if (inIqamah) {
+                              phaseLabelView.setText(silentMode ? "حان وقت الإقامة · اهتزاز فقط" : "حان وقت الإقامة");
+                              prevPhraseView.setVisibility(View.VISIBLE);
+                              nextPhraseView.setVisibility(View.VISIBLE);
+                              progressTrack.setVisibility(View.VISIBLE);
+                              activePhraseView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
+                              prevPhraseView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+                              nextPhraseView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+                              muezzinView.setText("إقامة المسجد الحرام");
                           } else {
                               phaseLabelView.setText(silentMode ? "حان الآن وقت الصلاة · اهتزاز فقط" : "حان الآن وقت الصلاة");
                               prevPhraseView.setVisibility(View.VISIBLE);
@@ -2116,11 +2182,12 @@ jobs:
                       if (AlarmPlaybackService.isPlaying && AlarmPlaybackService.activeStartMs > 0L) {
                           elapsedSec = Math.max(0.0, (System.currentTimeMillis() - AlarmPlaybackService.activeStartMs) / 1000.0);
                       }
-                      double[] starts = inDua ? resolveDuaStartTimes() : resolveStartTimes();
+                      double[] starts = inDua ? resolveDuaStartTimes() : (inIqamah ? STARTS_IQAMAH : resolveStartTimes());
                       String[] phrases = inDua
                           ? resolveDuaPhrases()
-                          : (starts.length == FAJR_PHRASES.length ? FAJR_PHRASES : REGULAR_PHRASES);
-                      int idx = Math.min(resolvePhraseIndexAtSec(starts, elapsedSec, inDua ? DUA_SYNC_LAG_SEC : VOICE_SYNC_LAG_SEC), phrases.length - 1);
+                          : (inIqamah ? IQAMAH_PHRASES : (starts.length == FAJR_PHRASES.length ? FAJR_PHRASES : REGULAR_PHRASES));
+                      double lag = (inDua || inIqamah) ? DUA_SYNC_LAG_SEC : VOICE_SYNC_LAG_SEC;
+                      int idx = Math.min(resolvePhraseIndexAtSec(starts, elapsedSec, lag), phrases.length - 1);
                       if (idx != lastPhraseIdx) {
                           int prevIdx = lastPhraseIdx;
                           lastPhraseIdx = idx;
@@ -2138,11 +2205,15 @@ jobs:
                       int pct = AlarmPlaybackService.getCurrentProgressPercent();
                       int trackWidth = progressTrack.getWidth();
                       if (trackWidth > 0) {
-                          ViewGroup.LayoutParams lp = progressFill.getLayoutParams();
-                          lp.width = Math.max(dp(6), (trackWidth * Math.max(2, pct)) / 100);
-                          progressFill.setLayoutParams(lp);
+                          int newWidth = Math.max(dp(6), (trackWidth * Math.max(2, pct)) / 100);
+                          if (newWidth != lastBarWidth) {
+                              lastBarWidth = newWidth;
+                              ViewGroup.LayoutParams lp = progressFill.getLayoutParams();
+                              lp.width = newWidth;
+                              progressFill.setLayoutParams(lp);
+                          }
                       }
-                      uiHandler.postDelayed(this, 160);
+                      uiHandler.postDelayed(this, 250);
                   }
               };
 
@@ -2156,10 +2227,27 @@ jobs:
               };
 
               private void loadMosqueScene(int index) {
-                  try (InputStream is = getAssets().open(MOSQUE_ASSETS[index])) {
+                  try {
+                      String assetPath = MOSQUE_ASSETS[index];
+                      BitmapFactory.Options bounds = new BitmapFactory.Options();
+                      bounds.inJustDecodeBounds = true;
+                      try (InputStream is = getAssets().open(assetPath)) {
+                          BitmapFactory.decodeStream(is, null, bounds);
+                      }
+                      int targetW = Math.min(1080, Math.max(480, getResources().getDisplayMetrics().widthPixels));
+                      int sample = 1;
+                      if (bounds.outWidth > 0) {
+                          while ((bounds.outWidth / (sample * 2)) >= targetW) {
+                              sample *= 2;
+                          }
+                      }
                       BitmapFactory.Options opts = new BitmapFactory.Options();
-                      opts.inSampleSize = 1;
-                      Bitmap next = BitmapFactory.decodeStream(is, null, opts);
+                      opts.inSampleSize = sample;
+                      opts.inPreferredConfig = Bitmap.Config.RGB_565;
+                      Bitmap next;
+                      try (InputStream is = getAssets().open(assetPath)) {
+                          next = BitmapFactory.decodeStream(is, null, opts);
+                      }
                       if (next == null) return;
                       Bitmap old = currentBitmap;
                       currentBitmap = next;
@@ -2167,7 +2255,7 @@ jobs:
                       AlphaAnimation alpha = new AlphaAnimation(0.4f, 1.0f);
                       alpha.setDuration(1100);
                       ScaleAnimation zoom = new ScaleAnimation(
-                          1.0f, 1.12f, 1.0f, 1.12f,
+                          1.0f, 1.1f, 1.0f, 1.1f,
                           Animation.RELATIVE_TO_SELF, 0.5f,
                           Animation.RELATIVE_TO_SELF, 0.5f
                       );
@@ -2193,6 +2281,7 @@ jobs:
                   }
                   getWindow().addFlags(
                       WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON |
+                      WindowManager.LayoutParams.FLAG_ALLOW_LOCK_WHILE_SCREEN_ON |
                       WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED |
                       WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON |
                       WindowManager.LayoutParams.FLAG_FULLSCREEN
@@ -2922,7 +3011,7 @@ jobs:
                   }
                   // Step 3: Battery optimization exemption
                   if (onboardingStep <= 3) {
-                      onboardingStep = 0;
+                      onboardingStep = 4;
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                           try {
                               PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
@@ -2935,6 +3024,22 @@ jobs:
                                   }
                                   Intent fallback = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
                                   startActivity(fallback);
+                                  return;
+                              }
+                          } catch (Exception ignored) {
+                          }
+                      }
+                  }
+                  // Step 4: Android 14+ Full-screen intent permission (for lockscreen Adhan/Dua/Iqamah popup)
+                  if (onboardingStep <= 4) {
+                      onboardingStep = 0;
+                      if (Build.VERSION.SDK_INT >= 34) {
+                          try {
+                              NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                              if (nm != null && !nm.canUseFullScreenIntent()) {
+                                  Intent fsi = new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT);
+                                  fsi.setData(Uri.parse("package:" + getPackageName()));
+                                  startActivity(fsi);
                               }
                           } catch (Exception ignored) {
                           }
@@ -3001,6 +3106,14 @@ jobs:
                   super.onResume();
                   AlarmReceiver.repostNextPrayerNotification(this);
                   handleLaunchIntent(getIntent());
+                  if (onboardingStep == 4) {
+                      View decor = getWindow().getDecorView();
+                      if (decor != null) {
+                          decor.postDelayed(this::continueOnboardingPermissions, 320);
+                      } else {
+                          continueOnboardingPermissions();
+                      }
+                  }
               }
 
               @Override

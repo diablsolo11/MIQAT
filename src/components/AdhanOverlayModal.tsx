@@ -66,6 +66,7 @@ export function AdhanOverlayModal({ state, onStop }: AdhanOverlayModalProps) {
           alt=""
           aria-hidden="true"
           draggable={false}
+          decoding="async"
           className={`absolute inset-0 w-full h-full object-cover adhan-ken-burns pointer-events-none transition-opacity duration-[1800ms] ease-in-out ${
             idx === sceneIndex ? 'opacity-100' : 'opacity-0'
           }`}
@@ -83,7 +84,7 @@ export function AdhanOverlayModal({ state, onStop }: AdhanOverlayModalProps) {
         <button
           type="button"
           onClick={onStop}
-          className="px-3.5 py-2 rounded-full bg-white/10 hover:bg-white/18 active:scale-95 border border-white/18 backdrop-blur-md text-white/85 text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer"
+          className="px-3.5 py-2 rounded-full bg-white/14 hover:bg-white/22 active:scale-95 border border-white/18 sm:backdrop-blur-md text-white/90 text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer"
         >
           <Square className="w-3 h-3 fill-white/80" />
           <span>إيقاف</span>

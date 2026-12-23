@@ -58,11 +58,11 @@ declare global {
   }
 }
 
-/** Adhan vibration: 3 pulses of 2 seconds each separated by 0.5 second pauses. */
-const ADHAN_VIBRATION_PATTERN = [2000, 500, 2000, 500, 2000];
+/** Adhan vibration: 3 pulses of 3 seconds each separated by 1-second pauses. */
+const ADHAN_VIBRATION_PATTERN = [3000, 1000, 3000, 1000, 3000];
 
-/** Pre-prayer & Iqamah vibration: 1 single continuous 1-second pulse. */
-const REMINDER_VIBRATION_PATTERN = [1000];
+/** Pre-prayer & Iqamah vibration: 1 single continuous 3-second pulse. */
+const REMINDER_VIBRATION_PATTERN = [3000];
 
 /** True when running inside the Capacitor Android APK with native AlarmManager support. */
 export function hasNativeAlarmScheduler(): boolean {
@@ -223,7 +223,7 @@ export function getPhoneRingerMode(): RingerMode {
   return 'normal';
 }
 
-/** Vibrates 3 times for 2 seconds each with 0.5-second pauses (for Adhan). */
+/** Vibrates 3 times for 3 seconds each with 1-second pauses (for Adhan). */
 export function vibrateAdhanPattern(): void {
   try {
     if (typeof window.MiqatNative?.vibrateAdhan === 'function') {
