@@ -142,3 +142,35 @@ export const WORLD_CITIES: CityLocation[] = [
 export const ALL_CITIES: CityLocation[] = [...ALGERIAN_WILAYAS, ...WORLD_CITIES];
 
 export const DEFAULT_CITY: CityLocation = ALGERIAN_WILAYAS.find((c) => c.id === 'dz-16')!;
+
+/** Returns mosque-standard Iqamah waiting minutes tailored to each country/region. */
+export function getRegionalIqamahDelays(city: CityLocation): Record<'Fajr' | 'Dhuhr' | 'Asr' | 'Maghrib' | 'Isha', number> {
+  if (city.isAlgeria || city.countryAr === 'الجزائر') {
+    return { Fajr: 20, Dhuhr: 15, Asr: 15, Maghrib: 5, Isha: 15 };
+  }
+  switch (city.countryAr) {
+    case 'السعودية':
+    case 'الإمارات':
+    case 'قطر':
+    case 'الكويت':
+    case 'البحرين':
+    case 'عمان':
+      return { Fajr: 25, Dhuhr: 20, Asr: 20, Maghrib: 10, Isha: 20 };
+    case 'المغرب':
+    case 'تونس':
+    case 'ليبيا':
+    case 'موريتانيا':
+      return { Fajr: 20, Dhuhr: 15, Asr: 15, Maghrib: 5, Isha: 15 };
+    case 'مصر':
+    case 'فلسطين':
+    case 'الأردن':
+    case 'سوريا':
+    case 'لبنان':
+    case 'العراق':
+      return { Fajr: 20, Dhuhr: 15, Asr: 15, Maghrib: 10, Isha: 15 };
+    case 'تركيا':
+      return { Fajr: 20, Dhuhr: 15, Asr: 15, Maghrib: 5, Isha: 15 };
+    default:
+      return { Fajr: 15, Dhuhr: 10, Asr: 10, Maghrib: 5, Isha: 10 };
+  }
+}

@@ -96,6 +96,100 @@ jobs:
           pkg_dir = Path("android/app/src/main/java/com/miqat/prayer")
           pkg_dir.mkdir(parents=True, exist_ok=True)
 
+          res_dir = Path("android/app/src/main/res")
+          drawable_dir = res_dir / "drawable"
+          mipmap_any_dir = res_dir / "mipmap-anydpi-v26"
+          drawable_dir.mkdir(parents=True, exist_ok=True)
+          mipmap_any_dir.mkdir(parents=True, exist_ok=True)
+
+          # Monochrome white status-bar & notification silhouette icon (mihrab arch + crescent)
+          (drawable_dir / "ic_stat_miqat.xml").write_text(textwrap.dedent("""\
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="24dp"
+              android:height="24dp"
+              android:viewportWidth="24"
+              android:viewportHeight="24">
+              <path
+                  android:fillColor="#00000000"
+                  android:strokeColor="#FFFFFFFF"
+                  android:strokeWidth="1.9"
+                  android:strokeLineJoin="round"
+                  android:pathData="M5,20.5V12C5,8 8.2,5.8 12,3.5C15.8,5.8 19,8 19,12V20.5Z" />
+              <path
+                  android:fillColor="#FFFFFFFF"
+                  android:pathData="M13.2,10.2A3,3 0 1,0 13.4,15.5A2.4,2.4 0 1,1 13.2,10.2Z" />
+          </vector>
+          """), encoding="utf-8")
+
+          # Adaptive launcher icon background (deep emerald gradient)
+          (drawable_dir / "ic_launcher_background.xml").write_text(textwrap.dedent("""\
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              xmlns:aapt="http://schemas.android.com/aapt"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path android:pathData="M0,0h108v108h-108z">
+                  <aapt:attr name="android:fillColor">
+                      <gradient
+                          android:startX="54"
+                          android:startY="0"
+                          android:endX="54"
+                          android:endY="108"
+                          android:type="linear">
+                          <item android:offset="0" android:color="#FF0E765F" />
+                          <item android:offset="0.55" android:color="#FF075141" />
+                          <item android:offset="1" android:color="#FF043228" />
+                      </gradient>
+                  </aapt:attr>
+              </path>
+          </vector>
+          """), encoding="utf-8")
+
+          # Adaptive launcher icon foreground (refined gold Islamic mihrab + crescent & star)
+          (drawable_dir / "ic_launcher_foreground.xml").write_text(textwrap.dedent("""\
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <group android:translateX="14" android:translateY="15.5">
+                  <path
+                      android:fillColor="#00000000"
+                      android:strokeColor="#FFDFC890"
+                      android:strokeWidth="2.6"
+                      android:strokeLineJoin="round"
+                      android:pathData="M20,62V39C20,27 29.5,21 40,14.5C50.5,21 60,27 60,39V62H20Z" />
+                  <path
+                      android:fillColor="#00000000"
+                      android:strokeColor="#FFDFC890"
+                      android:strokeWidth="2"
+                      android:strokeLineCap="round"
+                      android:strokeLineJoin="round"
+                      android:pathData="M25.5,58.5V40C25.5,34.5 28.5,31.8 31.5,30C31.8,25.5 35.6,21.8 40,19.2C44.4,21.8 48.2,25.5 48.5,30C51.5,31.8 54.5,34.5 54.5,40V58.5" />
+                  <path
+                      android:fillColor="#FFDFC890"
+                      android:pathData="M42.8,33.4A6.2,6.2 0 1,0 43.2,44.4A5,5 0 1,1 42.8,33.4Z" />
+                  <path
+                      android:fillColor="#FFDFC890"
+                      android:pathData="M45.8,35.5L46.4,37.3H48.2L46.7,38.4L47.3,40.2L45.8,39.1L44.3,40.2L44.9,38.4L43.4,37.3H45.2Z" />
+              </group>
+          </vector>
+          """), encoding="utf-8")
+
+          adaptive_icon_xml = textwrap.dedent("""\
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@drawable/ic_launcher_background" />
+              <foreground android:drawable="@drawable/ic_launcher_foreground" />
+          </adaptive-icon>
+          """)
+          (mipmap_any_dir / "ic_launcher.xml").write_text(adaptive_icon_xml, encoding="utf-8")
+          (mipmap_any_dir / "ic_launcher_round.xml").write_text(adaptive_icon_xml, encoding="utf-8")
+
           (pkg_dir / "AlarmScheduler.java").write_text(textwrap.dedent("""\
           package com.miqat.prayer;
 
@@ -173,6 +267,8 @@ jobs:
                           intent.putExtra("body", obj.optString("body", ""));
                           intent.putExtra("audioAsset", obj.optString("audioAsset", ""));
                           intent.putExtra("duaAsset", obj.optString("duaAsset", ""));
+                          intent.putExtra("nextLabel", obj.optString("nextLabel", ""));
+                          intent.putExtra("nextTime", obj.optString("nextTime", ""));
 
                           PendingIntent pi = PendingIntent.getBroadcast(
                               context,
@@ -439,10 +535,15 @@ jobs:
 
           public class AlarmReceiver extends BroadcastReceiver {
               public static final String CHANNEL_ID = "miqat_prayer_alerts";
-              private static final long[] THREE_PULSES = new long[]{0, 320, 180, 320, 180, 320};
+              public static final String NEXT_CHANNEL_ID = "miqat_next_prayer";
+              private static final int NEXT_NOTIF_ID = 9001;
+              // Adhan: 3 consecutive vibrations, EACH lasting 4 full seconds (13.2s total)
+              private static final long[] ADHAN_PATTERN = new long[]{0, 4000, 600, 4000, 600, 4000};
+              // Pre-prayer reminder & Iqamah: 1 single continuous 3-second vibration
+              private static final long[] REMINDER_PATTERN = new long[]{0, 3000};
               private static PowerManager.WakeLock activeWakeLock;
 
-              public static void vibrateThreeTimes(Context context) {
+              private static void vibratePattern(Context context, long[] pattern) {
                   try {
                       Vibrator vibrator;
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -453,23 +554,35 @@ jobs:
                       }
                       if (vibrator == null || !vibrator.hasVibrator()) return;
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                          VibrationEffect effect = VibrationEffect.createWaveform(THREE_PULSES, -1);
+                          VibrationEffect effect = VibrationEffect.createWaveform(pattern, -1);
                           VibrationAttributes attrs = new VibrationAttributes.Builder()
                               .setUsage(VibrationAttributes.USAGE_ALARM)
                               .build();
                           vibrator.vibrate(effect, attrs);
                       } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                          VibrationEffect effect = VibrationEffect.createWaveform(THREE_PULSES, -1);
+                          VibrationEffect effect = VibrationEffect.createWaveform(pattern, -1);
                           AudioAttributes audioAttrs = new AudioAttributes.Builder()
                               .setUsage(AudioAttributes.USAGE_ALARM)
                               .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                               .build();
                           vibrator.vibrate(effect, audioAttrs);
                       } else {
-                          vibrator.vibrate(THREE_PULSES, -1);
+                          vibrator.vibrate(pattern, -1);
                       }
                   } catch (Exception ignored) {
                   }
+              }
+
+              public static void vibrateAdhan(Context context) {
+                  vibratePattern(context, ADHAN_PATTERN);
+              }
+
+              public static void vibrateReminder(Context context) {
+                  vibratePattern(context, REMINDER_PATTERN);
+              }
+
+              public static void vibrateThreeTimes(Context context) {
+                  vibrateAdhan(context);
               }
 
               public static synchronized void stopActivePlayback(Context context) {
@@ -518,6 +631,61 @@ jobs:
                   }
               }
 
+              private static void ensureNextChannel(NotificationManager nm) {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      NotificationChannel channel = nm.getNotificationChannel(NEXT_CHANNEL_ID);
+                      if (channel == null) {
+                          channel = new NotificationChannel(
+                              NEXT_CHANNEL_ID,
+                              "الصلاة القادمة",
+                              NotificationManager.IMPORTANCE_LOW
+                          );
+                          channel.setDescription("عرض اسم الصلاة القادمة وتوقيتها في شريط الإشعارات");
+                          channel.setSound(null, null);
+                          channel.enableVibration(false);
+                          channel.setShowBadge(false);
+                          channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+                          nm.createNotificationChannel(channel);
+                      }
+                  }
+              }
+
+              public static void updateNextPrayerNotification(Context context, String prayerLabel, String timeHHMM) {
+                  if (prayerLabel == null || prayerLabel.isEmpty() || timeHHMM == null || timeHHMM.isEmpty()) return;
+                  try {
+                      NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+                      if (nm == null) return;
+                      ensureNextChannel(nm);
+
+                      Intent openIntent = new Intent(context, MainActivity.class);
+                      openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                      PendingIntent openPi = PendingIntent.getActivity(
+                          context,
+                          NEXT_NOTIF_ID,
+                          openIntent,
+                          PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                      );
+
+                      Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                          ? new Notification.Builder(context, NEXT_CHANNEL_ID)
+                          : new Notification.Builder(context);
+
+                      builder
+                          .setSmallIcon(R.drawable.ic_stat_miqat)
+                          .setColor(0xFF0F5C4D)
+                          .setContentTitle(prayerLabel)
+                          .setContentText(timeHHMM)
+                          .setContentIntent(openPi)
+                          .setOngoing(true)
+                          .setOnlyAlertOnce(true)
+                          .setShowWhen(false)
+                          .setPriority(Notification.PRIORITY_LOW);
+
+                      nm.notify(NEXT_NOTIF_ID, builder.build());
+                  } catch (Exception ignored) {
+                  }
+              }
+
               public static Notification buildNotification(Context context, int id, String title, String body, boolean withStopButton) {
                   NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
                   if (nm != null) {
@@ -538,7 +706,8 @@ jobs:
                       : new Notification.Builder(context);
 
                   builder
-                      .setSmallIcon(context.getApplicationInfo().icon)
+                      .setSmallIcon(R.drawable.ic_stat_miqat)
+                      .setColor(0xFF0F5C4D)
                       .setContentTitle(title)
                       .setContentText(body)
                       .setContentIntent(openPi)
@@ -574,25 +743,41 @@ jobs:
               @Override
               public void onReceive(Context context, Intent intent) {
                   int id = intent.getIntExtra("id", 1001);
+                  String kind = intent.getStringExtra("kind");
                   String title = intent.getStringExtra("title");
                   String body = intent.getStringExtra("body");
                   String audioAsset = intent.getStringExtra("audioAsset");
                   String duaAsset = intent.getStringExtra("duaAsset");
+                  String nextLabel = intent.getStringExtra("nextLabel");
+                  String nextTime = intent.getStringExtra("nextTime");
+                  if (kind == null) kind = "adhan";
                   if (title == null) title = "ميقات";
                   if (body == null) body = "";
+
+                  if ("adhan".equals(kind) && nextLabel != null && !nextLabel.isEmpty() && nextTime != null && !nextTime.isEmpty()) {
+                      updateNextPrayerNotification(context, nextLabel, nextTime);
+                  }
 
                   AudioManager am = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
                   int mode = am != null ? am.getRingerMode() : AudioManager.RINGER_MODE_NORMAL;
                   boolean isSilentOrVibrate =
                       mode == AudioManager.RINGER_MODE_SILENT || mode == AudioManager.RINGER_MODE_VIBRATE;
 
-                  // Keep CPU awake briefly so the 3 vibration pulses finish even in Doze / Battery Saver
-                  acquireWakeLock(context, 4000L);
-                  vibrateThreeTimes(context);
+                  boolean isAdhan = "adhan".equals(kind);
+                  long wakeMs = isAdhan ? 15000L : 4500L;
+                  long releaseMs = isAdhan ? 13800L : 3600L;
+
+                  // Hold CPU awake long enough for all three 4s Adhan pulses (13.2s) or the 3s reminder pulse to finish
+                  acquireWakeLock(context, wakeMs);
+                  if (isAdhan) {
+                      vibrateAdhan(context);
+                  } else {
+                      vibrateReminder(context);
+                  }
 
                   if (isSilentOrVibrate) {
                       showNotification(context, id, title, body + " · اهتزاز فقط", false);
-                      new Handler(Looper.getMainLooper()).postDelayed(AlarmReceiver::releaseWakeLock, 2500L);
+                      new Handler(Looper.getMainLooper()).postDelayed(AlarmReceiver::releaseWakeLock, releaseMs);
                       return;
                   }
 
@@ -601,7 +786,7 @@ jobs:
                   } catch (Exception ignored) {
                       showNotification(context, id, title, body, false);
                   }
-                  new Handler(Looper.getMainLooper()).postDelayed(AlarmReceiver::releaseWakeLock, 2500L);
+                  new Handler(Looper.getMainLooper()).postDelayed(AlarmReceiver::releaseWakeLock, releaseMs);
               }
           }
           """), encoding="utf-8")
@@ -706,7 +891,22 @@ jobs:
 
                   @JavascriptInterface
                   public void vibrateThreeTimes() {
-                      AlarmReceiver.vibrateThreeTimes(MainActivity.this);
+                      AlarmReceiver.vibrateAdhan(MainActivity.this);
+                  }
+
+                  @JavascriptInterface
+                  public void vibrateAdhan() {
+                      AlarmReceiver.vibrateAdhan(MainActivity.this);
+                  }
+
+                  @JavascriptInterface
+                  public void vibrateReminder() {
+                      AlarmReceiver.vibrateReminder(MainActivity.this);
+                  }
+
+                  @JavascriptInterface
+                  public void updateNextPrayerNotification(String label, String timeHHMM) {
+                      AlarmReceiver.updateNextPrayerNotification(MainActivity.this, label, timeHHMM);
                   }
 
                   @JavascriptInterface
@@ -818,14 +1018,57 @@ jobs:
           main_activity.write_text(java_code, encoding="utf-8")
           EOF
 
-      - name: Sync and build APK
+      - name: Generate legacy launcher PNG icons
+        run: |
+          if [ -f public/favicon.svg ]; then
+            sudo apt-get -qq update >/dev/null 2>&1 || true
+            sudo apt-get -qq install -y librsvg2-bin >/dev/null 2>&1 || true
+            if command -v rsvg-convert >/dev/null 2>&1; then
+              for entry in "mdpi:48" "hdpi:72" "xhdpi:96" "xxhdpi:144" "xxxhdpi:192"; do
+                dpi="${entry%%:*}"
+                sz="${entry##*:}"
+                dir="android/app/src/main/res/mipmap-${dpi}"
+                mkdir -p "$dir"
+                rsvg-convert -w "$sz" -h "$sz" public/favicon.svg -o "${dir}/ic_launcher.png"
+                rsvg-convert -w "$sz" -h "$sz" public/favicon.svg -o "${dir}/ic_launcher_round.png"
+              done
+            fi
+          fi
+
+      - name: Sync and build signed APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           npx cap sync android
           chmod +x android/gradlew
-          cd android && ./gradlew assembleDebug
+          mkdir -p apk-output
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ]; then
+            echo "Building signed release APK..."
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 -d > android/app/release.keystore
+            KEYSTORE_PATH="$(pwd)/android/app/release.keystore"
+            KEY_PASS="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+            (cd android && ./gradlew assembleRelease \
+              -Pandroid.injected.signing.store.file="$KEYSTORE_PATH" \
+              -Pandroid.injected.signing.store.password="$KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$KEY_PASS")
+            rm -f android/app/release.keystore
+            cp android/app/build/outputs/apk/release/app-release.apk apk-output/miqat-release.apk
+          else
+            echo "Signing secrets missing; falling back to debug APK."
+            (cd android && ./gradlew assembleDebug)
+            cp android/app/build/outputs/apk/debug/app-debug.apk apk-output/miqat-debug.apk
+          fi
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f android/app/release.keystore
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: miqat-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: apk-output/*.apk

@@ -207,7 +207,7 @@ export function SettingsModal({
                     تفعيل الأذان لكل صلاة
                   </h3>
                   <p className="text-xs text-[#64726d] dark:text-[#91a0ac] mt-0.5">
-                    في الوضع العام يشتغل الأذان مع 3 اهتزازات، وفي وضع الصامت أو الاهتزاز يهتز الهاتف 3 مرات فقط
+                    في الوضع العام يشتغل الأذان، وفي الصامت أو الاهتزاز: 3 هزات (كل هزة 4 ثوانٍ) للأذان وهزة واحدة لـ 3 ثوانٍ للتذكير والإقامة
                   </p>
                 </div>
 
@@ -244,10 +244,10 @@ export function SettingsModal({
             <div className="space-y-6">
               <section className="space-y-3">
                 <h3 className="text-sm font-semibold text-[#16221f] dark:text-[#eef2f0]">
-                  الموقع وصيغة الوقت
+                  الموقع الجغرافي
                 </h3>
 
-                <div className="flex items-center justify-between gap-4 py-2 border-b border-[#f0eee9] dark:border-[#1d2732]">
+                <div className="flex items-center justify-between gap-4 py-2">
                   <div>
                     <div className="text-sm font-medium">المدينة الحالية</div>
                     <div className="text-xs text-[#64726d] dark:text-[#91a0ac]">
@@ -264,34 +264,6 @@ export function SettingsModal({
                   >
                     تغيير المدينة
                   </button>
-                </div>
-
-                <div className="flex items-center justify-between gap-4 py-2">
-                  <div className="text-sm font-medium">صيغة الوقت</div>
-                  <div className="inline-flex p-1 bg-[#f2f1ec] dark:bg-[#0d1319] rounded-xl">
-                    <button
-                      type="button"
-                      onClick={() => onUpdateSettings({ timeFormat: '24h' })}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium tabular-nums whitespace-nowrap transition-colors cursor-pointer ${
-                        settings.timeFormat === '24h'
-                          ? 'bg-white dark:bg-[#1b242e] text-[#16221f] dark:text-white shadow-xs'
-                          : 'text-[#61706b] dark:text-[#8fa0ac]'
-                      }`}
-                    >
-                      24 ساعة
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onUpdateSettings({ timeFormat: '12h' })}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium tabular-nums whitespace-nowrap transition-colors cursor-pointer ${
-                        settings.timeFormat === '12h'
-                          ? 'bg-white dark:bg-[#1b242e] text-[#16221f] dark:text-white shadow-xs'
-                          : 'text-[#61706b] dark:text-[#8fa0ac]'
-                      }`}
-                    >
-                      12 ساعة
-                    </button>
-                  </div>
                 </div>
               </section>
 
@@ -541,7 +513,7 @@ export function SettingsModal({
                   <div>
                     <div className="text-sm font-medium">تنبيه وقت الإقامة</div>
                     <div className="text-xs text-[#64726d] dark:text-[#91a0ac]">
-                      إقامة حقيقية من المسجد الحرام (الشيخ فاروق حضراوي) بعد الأذان
+                      تُضبط تلقائياً حسب منطقة {city.countryAr} · إقامة المسجد الحرام
                     </div>
                   </div>
                   <div className="flex items-center gap-2 shrink-0">

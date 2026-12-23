@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Compass, MapPin, RotateCw } from 'lucide-react';
+import { MapPin } from 'lucide-react';
 import {
   computeDistanceToKaabaKm,
   computeQiblaBearing,
@@ -73,10 +73,8 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
   const [manualHeading, setManualHeading] = useState<number>(0);
   const [sensorActive, setSensorActive] = useState<boolean>(() => {
     if (typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) return false;
-    // Auto-start immediately on Android / APK / browsers that don't require iOS gesture permission
-    return getPermissionRequester() === null;
+    return true;
   });
-  const [sensorStatus, setSensorStatus] = useState<'idle' | 'waiting' | 'live' | 'unsupported'>('idle');
   const [sensorNote, setSensorNote] = useState<string | null>(null);
 
   const gotReadingRef = useRef(false);
@@ -117,14 +115,12 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
       gotReadingRef.current = false;
       usingAbsoluteRef.current = false;
       unwrappedRef.current = null;
-      setSensorStatus('idle');
       return;
     }
 
     gotReadingRef.current = false;
     usingAbsoluteRef.current = false;
-    setSensorStatus('waiting');
-    setSensorNote('جاري الاتصال بمستشعر البوصلة في هاتفك... ضع الهاتف أفقياً.');
+    setSensorNote('جاري تشغيل البوصلة... ضع الهاتف أفقياً.');
 
     const applyHeading = (rawHeading: number) => {
       if (Number.isNaN(rawHeading)) return;
@@ -135,7 +131,6 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
         unwrappedRef.current = normalized;
         setDeviceHeading(normalized);
         setSmoothRotation(normalized);
-        setSensorStatus('live');
         setSensorNote(
           usingAbsoluteRef.current
             ? 'البوصلة المباشرة تعمل الآن — وجّه أعلى الهاتف نحو الكعبة.'
@@ -163,7 +158,6 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
     };
 
     const handleStandard = (event: DeviceOrientationEvent) => {
-      // Once absolute north readings are flowing, never mix in relative events
       if (usingAbsoluteRef.current) return;
 
       const webkitEvent = event as DeviceOrientationEvent & { webkitCompassHeading?: number };
@@ -182,62 +176,48 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
         return;
       }
 
-      // Only fall back to non-absolute alpha if device does not expose absolute events at all
       if (!isAbsoluteSupportedOnAndroid() && typeof event.alpha === 'number') {
         applyHeading(computeCompassHeading(event.alpha, event.beta, event.gamma));
       }
     };
 
-    window.addEventListener('deviceorientationabsolute', handleAbsolute as EventListener, true);
-    window.addEventListener('deviceorientation', handleStandard as EventListener, true);
+    let cancelled = false;
+    const attach = () => {
+      window.addEventListener('deviceorientationabsolute', handleAbsolute as EventListener, true);
+      window.addEventListener('deviceorientation', handleStandard as EventListener, true);
+    };
+
+    const requestPermission = getPermissionRequester();
+    if (requestPermission) {
+      requestPermission()
+        .then((res) => {
+          if (cancelled) return;
+          if (res === 'granted') attach();
+          else setSensorActive(false);
+        })
+        .catch(() => {
+          if (!cancelled) setSensorActive(false);
+        });
+    } else {
+      attach();
+    }
 
     const timeoutId = window.setTimeout(() => {
-      if (!gotReadingRef.current) {
-        setSensorStatus('unsupported');
+      if (!cancelled && !gotReadingRef.current) {
         setSensorActive(false);
         setSensorNote(
-          'هذا الجهاز لا يرسل قراءة البوصلة المباشرة. يمكنك التوجيه يدوياً بالشريط أدناه أو فتح التطبيق من هاتف يحتوي على مستشعر بوصلة.'
+          'هذا الجهاز لا يرسل قراءة البوصلة المباشرة. يمكنك التوجيه يدوياً بالشريط أدناه.'
         );
       }
-    }, 2500);
+    }, 2800);
 
     return () => {
+      cancelled = true;
       window.clearTimeout(timeoutId);
       window.removeEventListener('deviceorientationabsolute', handleAbsolute as EventListener, true);
       window.removeEventListener('deviceorientation', handleStandard as EventListener, true);
     };
   }, [sensorActive]);
-
-  const handleToggleSensor = async () => {
-    if (sensorActive) {
-      setSensorActive(false);
-      setDeviceHeading(null);
-      setSensorNote(null);
-      return;
-    }
-
-    const requestPermission = getPermissionRequester();
-    if (requestPermission) {
-      try {
-        const res = await requestPermission();
-        if (res === 'granted') {
-          setSensorActive(true);
-        } else {
-          setSensorStatus('unsupported');
-          setSensorNote('لم يُسمح بالوصول إلى البوصلة. يمكنك استخدام المؤشر اليدوي أدناه.');
-        }
-      } catch {
-        setSensorStatus('unsupported');
-        setSensorNote('تعذّر تشغيل مستشعر البوصلة. يمكنك استخدام المؤشر اليدوي أدناه.');
-      }
-    } else if ('DeviceOrientationEvent' in window) {
-      setDeviceHeading(null);
-      setSensorActive(true);
-    } else {
-      setSensorStatus('unsupported');
-      setSensorNote('جهازك لا يدعم مستشعر البوصلة المباشرة. استخدم الشريط اليدوي لتوجيه البوصلة.');
-    }
-  };
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
@@ -434,33 +414,6 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
               <p className="text-[11px] text-[#6a7772] dark:text-[#8696a2] mt-1 tabular-nums">
                 اتجاه أعلى الهاتف الآن: {Math.round(effectiveHeading)}°
               </p>
-            )}
-          </div>
-
-          <div className="flex flex-col sm:flex-row gap-2.5 justify-center">
-            <button
-              type="button"
-              onClick={handleToggleSensor}
-              className="min-h-[44px] px-5 rounded-xl bg-[#0f5c4d] hover:bg-[#0c4b3f] dark:bg-[#22856f] dark:hover:bg-[#1d7360] text-white text-sm font-medium inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
-            >
-              <Compass className="w-4 h-4" />
-              <span>
-                {sensorActive
-                  ? sensorStatus === 'waiting'
-                    ? 'إلغاء الانتظار'
-                    : 'إيقاف بوصلة الهاتف'
-                  : 'تفعيل بوصلة الهاتف'}
-              </span>
-            </button>
-            {!isUsingLiveSensor && (
-              <button
-                type="button"
-                onClick={() => setManualHeading(Math.round(qiblaBearing))}
-                className="min-h-[44px] px-4 rounded-xl bg-[#f3f2ed] hover:bg-[#e8e6df] dark:bg-[#1c2630] dark:hover:bg-[#25323f] text-sm font-medium inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
-              >
-                <RotateCw className="w-4 h-4" />
-                <span>محاذاة للقبلة</span>
-              </button>
             )}
           </div>
 

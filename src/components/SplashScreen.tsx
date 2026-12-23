@@ -1,47 +1,46 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+
+const REDFOX_LOGO_URL = '/assets/redfox-logo.png';
 
 interface SplashScreenProps {
   onDone: () => void;
 }
 
 /**
- * Full-screen emerald & gold splash/entry screen with smooth GPU-only animations.
- * Unmounts completely via `onDone` after fading out so it uses zero RAM/CPU afterwards.
+ * Full-screen emerald & gold splash/entry screen that transitions automatically into the app
+ * with no tap required, then unmounts completely to free RAM and GPU layers.
  */
 export function SplashScreen({ onDone }: SplashScreenProps) {
   const [exiting, setExiting] = useState(false);
+  const onDoneRef = useRef(onDone);
+  onDoneRef.current = onDone;
 
   useEffect(() => {
     const prefersReduced =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-    const holdMs = prefersReduced ? 450 : 2150;
-    const exitMs = prefersReduced ? 180 : 520;
+    const holdMs = prefersReduced ? 450 : 1850;
+    const exitMs = prefersReduced ? 180 : 480;
 
     let doneTimer: number | undefined;
     const exitTimer = window.setTimeout(() => {
       setExiting(true);
-      doneTimer = window.setTimeout(onDone, exitMs);
+      doneTimer = window.setTimeout(() => {
+        onDoneRef.current();
+      }, exitMs);
     }, holdMs);
 
     return () => {
       window.clearTimeout(exitTimer);
       if (doneTimer !== undefined) window.clearTimeout(doneTimer);
     };
-  }, [onDone]);
-
-  const handleSkip = () => {
-    if (exiting) return;
-    setExiting(true);
-    window.setTimeout(onDone, 280);
-  };
+  }, []);
 
   return (
     <div
       role="presentation"
-      onClick={handleSkip}
-      className={`fixed inset-0 z-[100] flex flex-col items-center justify-between px-4 py-safe select-none cursor-pointer splash-bg transition-[opacity,transform] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+      className={`fixed inset-0 z-[100] flex flex-col items-center justify-between px-4 py-safe select-none splash-bg transition-[opacity,transform] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] ${
         exiting ? 'opacity-0 scale-[1.03] pointer-events-none' : 'opacity-100 scale-100'
       }`}
     >
@@ -64,7 +63,10 @@ export function SplashScreen({ onDone }: SplashScreenProps) {
         </h1>
 
         {/* Gold divider line with center diamond */}
-        <div className="relative flex items-center justify-center w-44 sm:w-52 my-4 sm:my-5 splash-divider-in" aria-hidden="true">
+        <div
+          className="relative flex items-center justify-center w-44 sm:w-52 my-4 sm:my-5 splash-divider-in"
+          aria-hidden="true"
+        >
           <div className="h-[1px] w-full bg-gradient-to-r from-transparent via-[#d6be86]/75 to-transparent" />
           <span className="absolute w-[7px] h-[7px] rotate-45 border border-[#e3cd98] bg-[#0b4b3c]" />
         </div>
@@ -98,7 +100,7 @@ export function SplashScreen({ onDone }: SplashScreenProps) {
             className="absolute w-[148px] h-[148px] sm:w-[158px] sm:h-[158px] rounded-[24px] border border-[#d6be86]/22 splash-geo-b"
           />
 
-          {/* Soft ambient halo behind icon (radial gradient instead of blur filter for low GPU/RAM cost) */}
+          {/* Soft ambient halo behind icon (radial gradient for minimal GPU/RAM cost) */}
           <div
             aria-hidden="true"
             className="absolute w-44 h-44 rounded-full bg-[radial-gradient(circle,rgba(25,158,126,0.28)_0%,rgba(25,158,126,0)_68%)] splash-glow"
@@ -153,47 +155,13 @@ export function SplashScreen({ onDone }: SplashScreenProps) {
       {/* Bottom spacer matching screenshot proportion */}
       <div className="flex-1" aria-hidden="true" />
 
-      {/* Bottom attribution: Gold fox mark + من تطوير + REDFOX */}
+      {/* Bottom attribution: Tightly cropped REDFOX logo + من تطوير + REDFOX */}
       <div className="flex flex-col items-center pb-9 sm:pb-12 splash-credit-in">
-        {/* Refined minimalist gold fox emblem */}
-        <svg
-          viewBox="0 0 48 48"
-          className="w-10 h-10 mb-2 drop-shadow-[0_2px_10px_rgba(223,200,144,0.22)]"
-          fill="none"
-          aria-hidden="true"
-        >
-          <path
-            d="M11 11L19.5 16.5L24 15.2L28.5 16.5L37 11L35.2 23.5L38.2 28.5L24 39L9.8 28.5L12.8 23.5L11 11Z"
-            stroke="#dfc890"
-            strokeWidth="1.65"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M13.8 14.8L16.8 21.8M34.2 14.8L31.2 21.8M9.8 28.5L24 31.2L38.2 28.5"
-            stroke="#dfc890"
-            strokeWidth="1.2"
-            strokeOpacity="0.7"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M19.5 16.5L24 31.2L28.5 16.5"
-            stroke="#dfc890"
-            strokeWidth="1.2"
-            strokeOpacity="0.65"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M18 24.4L20.6 25.4M30 24.4L27.4 25.4"
-            stroke="#e9d7a8"
-            strokeWidth="1.6"
-            strokeLinecap="round"
-          />
-          <path
-            d="M22.3 33.4L24 35.6L25.7 33.4Z"
-            fill="#dfc890"
-          />
-        </svg>
+        <img
+          src={REDFOX_LOGO_URL}
+          alt="REDFOX"
+          className="w-16 h-16 sm:w-[72px] sm:h-[72px] mb-2 object-contain pointer-events-none drop-shadow-[0_4px_14px_rgba(220,76,42,0.3)]"
+        />
 
         <span className="text-[11px] font-medium text-[#e6e1d4]/85 tracking-wide">
           من تطوير

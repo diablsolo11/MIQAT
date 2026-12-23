@@ -10,15 +10,21 @@ export interface NativeScheduledAlarm {
   audioAsset: string;
   /** Optional Dua asset chained right after Adhan completes. */
   duaAsset?: string;
+  /** Optional short label for the persistent status-bar next-prayer notification. */
+  nextLabel?: string;
+  nextTime?: string;
 }
 
 interface MiqatNativeBridge {
   getRingerMode?: () => string;
   vibrateThreeTimes?: () => void;
+  vibrateAdhan?: () => void;
+  vibrateReminder?: () => void;
   scheduleAlarms?: (alarmsJson: string) => void;
   stopPlayback?: () => void;
   isIgnoringBatteryOptimizations?: () => boolean;
   requestIgnoreBatteryOptimizations?: () => void;
+  updateNextPrayerNotification?: (label: string, timeHHMM: string) => void;
 }
 
 declare global {
@@ -27,8 +33,11 @@ declare global {
   }
 }
 
-/** Exact 3-pulse vibration pattern: buzz, pause, buzz, pause, buzz (ms). */
-const THREE_VIBRATIONS_PATTERN = [320, 180, 320, 180, 320];
+/** Adhan vibration: 3 consecutive pulses, EACH lasting 4 full seconds (13.2s total). */
+const ADHAN_VIBRATION_PATTERN = [4000, 600, 4000, 600, 4000];
+
+/** Pre-prayer & Iqamah vibration: 1 single continuous 3-second pulse. */
+const REMINDER_VIBRATION_PATTERN = [3000];
 
 /** True when running inside the Capacitor Android APK with native AlarmManager support. */
 export function hasNativeAlarmScheduler(): boolean {
@@ -48,7 +57,16 @@ export function scheduleNativeAlarms(alarms: NativeScheduledAlarm[]): boolean {
   return false;
 }
 
-/** Stops any audio currently playing via the native Android AlarmReceiver. */
+/** Updates the compact persistent notification in Android's status bar shade (next prayer & time only). */
+export function updateNextPrayerNotification(prayerLabelAr: string, timeHHMM: string): void {
+  try {
+    window.MiqatNative?.updateNextPrayerNotification?.(prayerLabelAr, timeHHMM);
+  } catch {
+    // ignore
+  }
+}
+
+/** Stops any audio currently playing via the native Android AlarmPlaybackService. */
 export function stopNativePlayback(): void {
   try {
     window.MiqatNative?.stopPlayback?.();
@@ -96,19 +114,42 @@ export function getPhoneRingerMode(): RingerMode {
   return 'normal';
 }
 
-/** Vibrates the device exactly 3 times using native Android Vibrator in APK or Web Vibration API. */
-export function vibrateThreeTimes(): void {
+/** Vibrates 3 consecutive times across 4 seconds (for Adhan). */
+export function vibrateAdhanPattern(): void {
   try {
+    if (typeof window.MiqatNative?.vibrateAdhan === 'function') {
+      window.MiqatNative.vibrateAdhan();
+      return;
+    }
     if (typeof window.MiqatNative?.vibrateThreeTimes === 'function') {
       window.MiqatNative.vibrateThreeTimes();
       return;
     }
   } catch {
-    // fall through to browser API
+    // fall through
   }
   if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
     try {
-      navigator.vibrate(THREE_VIBRATIONS_PATTERN);
+      navigator.vibrate(ADHAN_VIBRATION_PATTERN);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+/** Vibrates once continuously for 3 seconds (for Pre-prayer reminder and Iqamah). */
+export function vibrateReminderPattern(): void {
+  try {
+    if (typeof window.MiqatNative?.vibrateReminder === 'function') {
+      window.MiqatNative.vibrateReminder();
+      return;
+    }
+  } catch {
+    // fall through
+  }
+  if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+    try {
+      navigator.vibrate(REMINDER_VIBRATION_PATTERN);
     } catch {
       // ignore
     }

@@ -10,7 +10,7 @@ import { PrayerTimesView } from './components/PrayerTimesView';
 import { QiblaView } from './components/QiblaView';
 import { SettingsModal } from './components/SettingsModal';
 import { SplashScreen } from './components/SplashScreen';
-import { DEFAULT_CITY } from './data/cities';
+import { DEFAULT_CITY, getRegionalIqamahDelays } from './data/cities';
 import {
   AUDIO_PRESETS,
   DUA_PRESETS,
@@ -27,7 +27,9 @@ import {
   hasNativeAlarmScheduler,
   scheduleNativeAlarms,
   stopNativePlayback,
-  vibrateThreeTimes,
+  updateNextPrayerNotification,
+  vibrateAdhanPattern,
+  vibrateReminderPattern,
   type NativeScheduledAlarm,
 } from './lib/deviceBridge';
 import {
@@ -74,13 +76,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   duaAfterAdhanEnabled: true,
   duaPreset: 'classic',
   iqamahEnabled: true,
-  iqamahDelays: {
-    Fajr: 20,
-    Dhuhr: 15,
-    Asr: 15,
-    Maghrib: 10,
-    Isha: 15,
-  },
+  iqamahDelays: getRegionalIqamahDelays(DEFAULT_CITY),
   alerts: {
     Fajr: 'adhan',
     Sunrise: 'silent',
@@ -133,6 +129,7 @@ export default function App() {
     return {
       ...DEFAULT_SETTINGS,
       ...saved,
+      timeFormat: '24h',
       iqamahDelays: { ...DEFAULT_SETTINGS.iqamahDelays, ...(saved.iqamahDelays ?? {}) },
       alerts: { ...DEFAULT_SETTINGS.alerts, ...(saved.alerts ?? {}) },
       offsets: { ...DEFAULT_SETTINGS.offsets, ...(saved.offsets ?? {}) },
@@ -140,6 +137,7 @@ export default function App() {
   });
 
   const [showSplash, setShowSplash] = useState(true);
+  const handleSplashDone = useCallback(() => setShowSplash(false), []);
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -188,6 +186,10 @@ export default function App() {
 
   const handleSelectCity = useCallback((nextCity: CityLocation) => {
     setCity(nextCity);
+    setSettings((prev) => ({
+      ...prev,
+      iqamahDelays: getRegionalIqamahDelays(nextCity),
+    }));
     setLocationNotice(null);
     try {
       localStorage.setItem(STORAGE_CITY, JSON.stringify(nextCity));
@@ -203,6 +205,10 @@ export default function App() {
       const { lat, lng } = await getCurrentCoords();
       const detected = await resolveLocationFromCoords(lat, lng);
       setCity(detected);
+      setSettings((prev) => ({
+        ...prev,
+        iqamahDelays: getRegionalIqamahDelays(detected),
+      }));
       try {
         localStorage.setItem(STORAGE_CITY, JSON.stringify(detected));
       } catch {
@@ -435,9 +441,19 @@ export default function App() {
     setAudioNotice(null);
   }, [clearSilentBannerTimer]);
 
-  const triggerVibration = useCallback((): void => {
-    vibrateThreeTimes();
+  const triggerAdhanVibration = useCallback((): void => {
+    vibrateAdhanPattern();
   }, []);
+
+  const triggerReminderVibration = useCallback((): void => {
+    vibrateReminderPattern();
+  }, []);
+
+  // Keep the compact status-bar notification synced with the next prayer & its 24h time only
+  useEffect(() => {
+    if (!hasNativeAlarmScheduler()) return;
+    updateNextPrayerNotification(PRAYER_LABELS[nextPrayer.key], nextPrayer.timeHHMM);
+  }, [nextPrayer.key, nextPrayer.timeHHMM]);
 
   const handlePreviewAudio = useCallback(
     (presetId?: AudioPresetId) => {
@@ -529,6 +545,18 @@ export default function App() {
       });
     });
 
+    // Attach next prayer label/time to each Adhan alarm so Android updates the compact shade notification natively
+    const adhanAlarms = alarms
+      .filter((a) => a.kind === 'adhan')
+      .sort((a, b) => a.triggerAtMs - b.triggerAtMs);
+    for (let i = 0; i < adhanAlarms.length - 1; i++) {
+      const next = adhanAlarms[i + 1];
+      const nextPrayerName = next.title.replace('حان الآن وقت صلاة ', '');
+      const nextTimeOnly = next.body.split(' · ').pop() ?? '';
+      adhanAlarms[i].nextLabel = nextPrayerName;
+      adhanAlarms[i].nextTime = nextTimeOnly;
+    }
+
     const payload = JSON.stringify(alarms);
     if (payload === lastAlarmPayloadRef.current) return;
     if (scheduleNativeAlarms(alarms)) {
@@ -574,7 +602,7 @@ export default function App() {
         triggeredEventsRef.current.add(triggerId);
 
         const label = `اقترب موعد صلاة ${PRAYER_LABELS[key]} (بعد ${settings.prePrayerMinutes} دقيقة)`;
-        triggerVibration();
+        triggerReminderVibration();
         setAudioNotice(null);
 
         if (isSilentOrVibrate()) {
@@ -608,7 +636,7 @@ export default function App() {
       if (settings.alerts[key] === 'silent') return;
 
       const label = `حان الآن وقت صلاة ${PRAYER_LABELS[key]}`;
-      triggerVibration();
+      triggerAdhanVibration();
       setAudioNotice(null);
 
       // Silent / Vibrate phone mode: 3 vibrations only, no Adhan audio
@@ -668,7 +696,7 @@ export default function App() {
         triggeredEventsRef.current.add(triggerId);
 
         const label = `حان الآن وقت إقامة صلاة ${PRAYER_LABELS[key]}`;
-        triggerVibration();
+        triggerReminderVibration();
         setAudioNotice(null);
 
         if (isSilentOrVibrate()) {
@@ -702,7 +730,8 @@ export default function App() {
     settings.iqamahDelays,
     clearSilentBannerTimer,
     showTransientBanner,
-    triggerVibration,
+    triggerAdhanVibration,
+    triggerReminderVibration,
   ]);
 
   const handleUpdateSettings = (patch: Partial<AppSettings>) => {
@@ -760,7 +789,7 @@ export default function App() {
       sampleKey,
       settings.duaPreset
     );
-    triggerVibration();
+    triggerReminderVibration();
     setActiveAdhanBanner(
       kind === 'pre'
         ? `اقتربت صلاة ${PRAYER_LABELS[sampleKey]}`
@@ -951,7 +980,7 @@ export default function App() {
         onTestReminder={handleTestReminder}
       />
 
-      {showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
+      {showSplash && <SplashScreen onDone={handleSplashDone} />}
     </div>
   );
 }
