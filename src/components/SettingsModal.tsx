@@ -14,6 +14,9 @@ import type {
 
 const OBLIGATORY_PRAYERS: ObligatoryPrayerKey[] = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
 const PRE_PRAYER_OPTIONS = [5, 10, 15, 20, 30];
+const FAJR_ALARM_OPTIONS = [15, 30, 45, 60, 90];
+const FAJR_FIRST_ADHAN_OPTIONS = [10, 15, 20, 30, 45];
+const JUMUAH_FIRST_ADHAN_OPTIONS = [15, 20, 30, 45, 60];
 
 type SettingsSection = 'adhan' | 'times' | 'alerts';
 
@@ -464,6 +467,185 @@ export function SettingsModal({
                     );
                   })}
                 </div>
+              </section>
+
+              {/* Optional Fajr Wake-up Alarm */}
+              <section className="space-y-3 pb-5 border-b border-[#f0eee9] dark:border-[#1d2732]">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium">منبه الفجر</div>
+                    <div className="text-xs text-[#64726d] dark:text-[#91a0ac]">
+                      منبه اختياري لإيقاظك قبل وقت صلاة الفجر
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={settings.fajrAlarmEnabled}
+                    aria-label="تفعيل منبه الفجر"
+                    onClick={() =>
+                      onUpdateSettings({ fajrAlarmEnabled: !settings.fajrAlarmEnabled })
+                    }
+                    className={`relative w-12 h-7 rounded-full transition-colors shrink-0 cursor-pointer ${
+                      settings.fajrAlarmEnabled
+                        ? 'bg-[#0f5c4d] dark:bg-[#2ea88e]'
+                        : 'bg-[#d8d5cc] dark:bg-[#2a3744]'
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-1 w-5 h-5 rounded-full bg-white shadow-xs transition-all ${
+                        settings.fajrAlarmEnabled ? 'right-1' : 'right-6'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {settings.fajrAlarmEnabled && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs text-[#64726d] dark:text-[#91a0ac] ml-2">
+                      قبل الفجر بـ:
+                    </span>
+                    {FAJR_ALARM_OPTIONS.map((mins) => {
+                      const active = settings.fajrAlarmMinutesBefore === mins;
+                      return (
+                        <button
+                          key={mins}
+                          type="button"
+                          onClick={() => onUpdateSettings({ fajrAlarmMinutesBefore: mins })}
+                          className={`px-3 py-1.5 rounded-lg text-xs font-medium tabular-nums whitespace-nowrap transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#0f5c4d]/12 text-[#0f5c4d] dark:bg-[#2ea88e]/18 dark:text-[#66d9be]'
+                              : 'bg-[#f4f3ef] text-[#5d6b66] hover:bg-[#ebe9e2] dark:bg-[#172029] dark:text-[#9aa9b5]'
+                          }`}
+                        >
+                          {mins} د
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              {/* Optional Fajr First Adhan (Second Adhan is the main Fajr Adhan) */}
+              <section className="space-y-3 pb-5 border-b border-[#f0eee9] dark:border-[#1d2732]">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium">الأذان الأول للفجر</div>
+                    <div className="text-xs text-[#64726d] dark:text-[#91a0ac]">
+                      اختياري · الأذان الثاني هو أذان الفجر الرئيسي في وقته
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={settings.fajrFirstAdhanEnabled}
+                    aria-label="تفعيل الأذان الأول للفجر"
+                    onClick={() =>
+                      onUpdateSettings({
+                        fajrFirstAdhanEnabled: !settings.fajrFirstAdhanEnabled,
+                      })
+                    }
+                    className={`relative w-12 h-7 rounded-full transition-colors shrink-0 cursor-pointer ${
+                      settings.fajrFirstAdhanEnabled
+                        ? 'bg-[#0f5c4d] dark:bg-[#2ea88e]'
+                        : 'bg-[#d8d5cc] dark:bg-[#2a3744]'
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-1 w-5 h-5 rounded-full bg-white shadow-xs transition-all ${
+                        settings.fajrFirstAdhanEnabled ? 'right-1' : 'right-6'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {settings.fajrFirstAdhanEnabled && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs text-[#64726d] dark:text-[#91a0ac] ml-2">
+                      قبل الأذان الثاني بـ:
+                    </span>
+                    {FAJR_FIRST_ADHAN_OPTIONS.map((mins) => {
+                      const active = settings.fajrFirstAdhanMinutesBefore === mins;
+                      return (
+                        <button
+                          key={mins}
+                          type="button"
+                          onClick={() =>
+                            onUpdateSettings({ fajrFirstAdhanMinutesBefore: mins })
+                          }
+                          className={`px-3 py-1.5 rounded-lg text-xs font-medium tabular-nums whitespace-nowrap transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#0f5c4d]/12 text-[#0f5c4d] dark:bg-[#2ea88e]/18 dark:text-[#66d9be]'
+                              : 'bg-[#f4f3ef] text-[#5d6b66] hover:bg-[#ebe9e2] dark:bg-[#172029] dark:text-[#9aa9b5]'
+                          }`}
+                        >
+                          {mins} د
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              {/* Optional Friday (Jumu'ah) First Adhan (Second Adhan is the main Jumu'ah Adhan) */}
+              <section className="space-y-3 pb-5 border-b border-[#f0eee9] dark:border-[#1d2732]">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium">الأذان الأول لصلاة الجمعة</div>
+                    <div className="text-xs text-[#64726d] dark:text-[#91a0ac]">
+                      اختياري · الأذان الثاني هو أذان الجمعة الرئيسي في وقت الظهر
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={settings.jumuahFirstAdhanEnabled}
+                    aria-label="تفعيل الأذان الأول لصلاة الجمعة"
+                    onClick={() =>
+                      onUpdateSettings({
+                        jumuahFirstAdhanEnabled: !settings.jumuahFirstAdhanEnabled,
+                      })
+                    }
+                    className={`relative w-12 h-7 rounded-full transition-colors shrink-0 cursor-pointer ${
+                      settings.jumuahFirstAdhanEnabled
+                        ? 'bg-[#0f5c4d] dark:bg-[#2ea88e]'
+                        : 'bg-[#d8d5cc] dark:bg-[#2a3744]'
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-1 w-5 h-5 rounded-full bg-white shadow-xs transition-all ${
+                        settings.jumuahFirstAdhanEnabled ? 'right-1' : 'right-6'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {settings.jumuahFirstAdhanEnabled && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs text-[#64726d] dark:text-[#91a0ac] ml-2">
+                      قبل الأذان الثاني بـ:
+                    </span>
+                    {JUMUAH_FIRST_ADHAN_OPTIONS.map((mins) => {
+                      const active = settings.jumuahFirstAdhanMinutesBefore === mins;
+                      return (
+                        <button
+                          key={mins}
+                          type="button"
+                          onClick={() =>
+                            onUpdateSettings({ jumuahFirstAdhanMinutesBefore: mins })
+                          }
+                          className={`px-3 py-1.5 rounded-lg text-xs font-medium tabular-nums whitespace-nowrap transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#0f5c4d]/12 text-[#0f5c4d] dark:bg-[#2ea88e]/18 dark:text-[#66d9be]'
+                              : 'bg-[#f4f3ef] text-[#5d6b66] hover:bg-[#ebe9e2] dark:bg-[#172029] dark:text-[#9aa9b5]'
+                          }`}
+                        >
+                          {mins} د
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </section>
 
               {/* Dua after Adhan (always enabled — user chooses voice) */}

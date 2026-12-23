@@ -12,7 +12,9 @@ import { PrayerTimesView } from './components/PrayerTimesView';
 import { QiblaView } from './components/QiblaView';
 import { SettingsModal } from './components/SettingsModal';
 import { SplashScreen } from './components/SplashScreen';
+import { WhatsNewModal } from './components/WhatsNewModal';
 import { ADHAN_DURATIONS_SEC, DUA_DURATIONS_SEC } from './data/adhanTimings';
+import { APP_VERSION } from './data/changelog';
 import { DEFAULT_CITY, getRegionalIqamahDelays } from './data/cities';
 import {
   AUDIO_PRESETS,
@@ -78,6 +80,7 @@ import type {
 const STORAGE_CITY = 'miqat_city_v1';
 const STORAGE_SETTINGS = 'miqat_settings_v3';
 const STORAGE_PERMS_ACK = 'miqat_permissions_intro_v1';
+const STORAGE_LAST_SEEN_VERSION = 'miqat_last_seen_version';
 
 const DEFAULT_SETTINGS: AppSettings = {
   methodId: 19, // وزارة الشؤون الدينية والأوقاف - الجزائر
@@ -86,6 +89,12 @@ const DEFAULT_SETTINGS: AppSettings = {
   audioPreset: 'dosari',
   prePrayerEnabled: true,
   prePrayerMinutes: 15,
+  fajrAlarmEnabled: false,
+  fajrAlarmMinutesBefore: 45,
+  fajrFirstAdhanEnabled: false,
+  fajrFirstAdhanMinutesBefore: 20,
+  jumuahFirstAdhanEnabled: false,
+  jumuahFirstAdhanMinutesBefore: 30,
   duaAfterAdhanEnabled: true,
   duaPreset: 'classic',
   iqamahEnabled: true,
@@ -134,6 +143,11 @@ function cityWallClockToEpochMs(dateKey: string, hhmm: string, timezone: string)
   return approxUtc - offsetHours * 3600000;
 }
 
+function isFridayDateKey(dateKey: string): boolean {
+  const [y, m, d] = dateKey.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay() === 5;
+}
+
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('times');
   const [city, setCity] = useState<CityLocation>(() => readJson(STORAGE_CITY, DEFAULT_CITY));
@@ -154,15 +168,27 @@ export default function App() {
 
   const [showSplash, setShowSplash] = useState(true);
   const [showPermissionsIntro, setShowPermissionsIntro] = useState(false);
+  const [showWhatsNew, setShowWhatsNew] = useState(false);
   const handleSplashDone = useCallback(() => {
     setShowSplash(false);
     try {
-      if (localStorage.getItem(STORAGE_PERMS_ACK) !== 'true') {
+      const acked = localStorage.getItem(STORAGE_PERMS_ACK) === 'true';
+      if (!acked) {
         setShowPermissionsIntro(true);
+      } else if (localStorage.getItem(STORAGE_LAST_SEEN_VERSION) !== APP_VERSION) {
+        setShowWhatsNew(true);
       }
     } catch {
       setShowPermissionsIntro(true);
     }
+  }, []);
+  const handleAcknowledgeWhatsNew = useCallback(() => {
+    try {
+      localStorage.setItem(STORAGE_LAST_SEEN_VERSION, APP_VERSION);
+    } catch {
+      // ignore
+    }
+    setShowWhatsNew(false);
   }, []);
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -291,6 +317,9 @@ export default function App() {
   const handleAcknowledgePermissions = useCallback(() => {
     try {
       localStorage.setItem(STORAGE_PERMS_ACK, 'true');
+      if (localStorage.getItem(STORAGE_LAST_SEEN_VERSION) !== APP_VERSION) {
+        setShowWhatsNew(true);
+      }
     } catch {
       // ignore
     }
@@ -652,18 +681,27 @@ export default function App() {
           const activePreset =
             AUDIO_PRESETS.find((p) => p.id === settings.audioPreset) ?? AUDIO_PRESETS[0];
           const formattedTime = formatTimeDisplay(baseTime, settings.timeFormat);
+          const isFridayDhuhr = key === 'Dhuhr' && isFridayDateKey(day.dateKey);
+          const prayerTitleLabel =
+            key === 'Fajr' && settings.fajrFirstAdhanEnabled
+              ? 'الفجر (الأذان الثاني)'
+              : isFridayDhuhr && settings.jumuahFirstAdhanEnabled
+              ? 'الجمعة (الأذان الثاني)'
+              : isFridayDhuhr
+              ? 'الجمعة'
+              : PRAYER_LABELS[key];
           alarms.push({
             id: 1000 + dayIdx * 100 + pIdx * 10 + 2,
             triggerAtMs: adhanMs,
             kind: 'adhan',
-            title: `حان الآن وقت صلاة ${PRAYER_LABELS[key]}`,
+            title: `حان الآن وقت صلاة ${prayerTitleLabel}`,
             body: `${city.nameAr} · ${formattedTime}`,
             audioAsset: toAndroidAssetPath(getAdhanAudioPath(settings.audioPreset, key === 'Fajr')),
             duaAsset:
               isObligatory && settings.duaAfterAdhanEnabled
                 ? toAndroidAssetPath(getDuaAudioPath(settings.duaPreset))
                 : undefined,
-            prayerLabel: PRAYER_LABELS[key],
+            prayerLabel: prayerTitleLabel,
             timeHHMM: formattedTime,
             cityLabel: city.nameAr,
             muezzinLabel: activePreset.labelAr,
@@ -690,15 +728,112 @@ export default function App() {
           }
         }
       });
+
+      // Optional Day Extras: Fajr Wake-up Alarm, Fajr 1st Adhan, Friday (Jumu'ah) 1st Adhan
+      const activePreset =
+        AUDIO_PRESETS.find((p) => p.id === settings.audioPreset) ?? AUDIO_PRESETS[0];
+
+      // 4. Optional Fajr Wake-up Alarm
+      if (
+        settings.alerts.Fajr !== 'silent' &&
+        settings.fajrAlarmEnabled &&
+        settings.fajrAlarmMinutesBefore > 0
+      ) {
+        const fajrBase = applyMinuteOffset(day.timings.Fajr, settings.offsets.Fajr || 0);
+        const fajrAlarmTime = applyMinuteOffset(fajrBase, -settings.fajrAlarmMinutesBefore);
+        const fajrAlarmMs =
+          cityWallClockToEpochMs(day.dateKey, fajrBase, city.timezone) -
+          settings.fajrAlarmMinutesBefore * 60000;
+        if (fajrAlarmMs > nowMs + 5000) {
+          const formattedAlarm = formatTimeDisplay(fajrAlarmTime, settings.timeFormat);
+          alarms.push({
+            id: 1000 + dayIdx * 100 + 71,
+            triggerAtMs: fajrAlarmMs,
+            kind: 'adhan',
+            title: 'منبه الاستيقاظ لصلاة الفجر',
+            body: `${city.nameAr} · قبل الفجر بـ ${settings.fajrAlarmMinutesBefore} دقيقة (${formattedAlarm})`,
+            audioAsset: toAndroidAssetPath(getAdhanAudioPath(settings.audioPreset, true)),
+            prayerLabel: 'منبه الفجر',
+            timeHHMM: formattedAlarm,
+            cityLabel: city.nameAr,
+            muezzinLabel: `منبه الفجر · ${activePreset.labelAr}`,
+            isFajr: true,
+          });
+        }
+      }
+
+      // 5. Optional Fajr First Adhan (Second Adhan is the main Fajr Adhan)
+      if (
+        settings.alerts.Fajr !== 'silent' &&
+        settings.fajrFirstAdhanEnabled &&
+        settings.fajrFirstAdhanMinutesBefore > 0
+      ) {
+        const fajrBase = applyMinuteOffset(day.timings.Fajr, settings.offsets.Fajr || 0);
+        const firstTime = applyMinuteOffset(fajrBase, -settings.fajrFirstAdhanMinutesBefore);
+        const firstMs =
+          cityWallClockToEpochMs(day.dateKey, fajrBase, city.timezone) -
+          settings.fajrFirstAdhanMinutesBefore * 60000;
+        if (firstMs > nowMs + 5000) {
+          const formattedFirst = formatTimeDisplay(firstTime, settings.timeFormat);
+          alarms.push({
+            id: 1000 + dayIdx * 100 + 72,
+            triggerAtMs: firstMs,
+            kind: 'adhan',
+            title: 'الأذان الأول لصلاة الفجر',
+            body: `${city.nameAr} · ${formattedFirst} (الأذان الثاني بعد ${settings.fajrFirstAdhanMinutesBefore} د)`,
+            audioAsset: toAndroidAssetPath(getAdhanAudioPath(settings.audioPreset, true)),
+            prayerLabel: 'الفجر (الأذان الأول)',
+            timeHHMM: formattedFirst,
+            cityLabel: city.nameAr,
+            muezzinLabel: activePreset.labelAr,
+            isFajr: true,
+          });
+        }
+      }
+
+      // 6. Optional Friday (Jumu'ah) First Adhan (Second Adhan is the main Friday Dhuhr Adhan)
+      if (
+        isFridayDateKey(day.dateKey) &&
+        settings.alerts.Dhuhr !== 'silent' &&
+        settings.jumuahFirstAdhanEnabled &&
+        settings.jumuahFirstAdhanMinutesBefore > 0
+      ) {
+        const dhuhrBase = applyMinuteOffset(day.timings.Dhuhr, settings.offsets.Dhuhr || 0);
+        const jumuahFirstTime = applyMinuteOffset(
+          dhuhrBase,
+          -settings.jumuahFirstAdhanMinutesBefore
+        );
+        const jumuahFirstMs =
+          cityWallClockToEpochMs(day.dateKey, dhuhrBase, city.timezone) -
+          settings.jumuahFirstAdhanMinutesBefore * 60000;
+        if (jumuahFirstMs > nowMs + 5000) {
+          const formattedJumuah = formatTimeDisplay(jumuahFirstTime, settings.timeFormat);
+          alarms.push({
+            id: 1000 + dayIdx * 100 + 73,
+            triggerAtMs: jumuahFirstMs,
+            kind: 'adhan',
+            title: 'الأذان الأول لصلاة الجمعة',
+            body: `${city.nameAr} · ${formattedJumuah} (الأذان الثاني بعد ${settings.jumuahFirstAdhanMinutesBefore} د)`,
+            audioAsset: toAndroidAssetPath(getAdhanAudioPath(settings.audioPreset, false)),
+            prayerLabel: 'الجمعة (الأذان الأول)',
+            timeHHMM: formattedJumuah,
+            cityLabel: city.nameAr,
+            muezzinLabel: activePreset.labelAr,
+            isFajr: false,
+          });
+        }
+      }
     });
 
-    // Attach next prayer label/time to each Adhan alarm so Android updates the compact shade notification natively
+    // Attach next prayer label/time ONLY to main prayer Adhan alarms (exclude Fajr alarm / 1st Adhans)
     const adhanAlarms = alarms
-      .filter((a) => a.kind === 'adhan')
+      .filter((a) => a.kind === 'adhan' && a.id % 100 < 70)
       .sort((a, b) => a.triggerAtMs - b.triggerAtMs);
     for (let i = 0; i < adhanAlarms.length - 1; i++) {
       const next = adhanAlarms[i + 1];
-      const nextPrayerName = next.title.replace('حان الآن وقت صلاة ', '');
+      const nextPrayerName = next.title
+        .replace('حان الآن وقت صلاة ', '')
+        .replace(' (الأذان الثاني)', '');
       const nextTimeOnly = next.body.split(' · ').pop() ?? '';
       adhanAlarms[i].nextLabel = nextPrayerName;
       adhanAlarms[i].nextTime = nextTimeOnly;
@@ -721,6 +856,12 @@ export default function App() {
     settings.duaPreset,
     settings.prePrayerEnabled,
     settings.prePrayerMinutes,
+    settings.fajrAlarmEnabled,
+    settings.fajrAlarmMinutesBefore,
+    settings.fajrFirstAdhanEnabled,
+    settings.fajrFirstAdhanMinutesBefore,
+    settings.jumuahFirstAdhanEnabled,
+    settings.jumuahFirstAdhanMinutesBefore,
     settings.iqamahEnabled,
     settings.iqamahDelays,
     settings.timeFormat,
@@ -986,6 +1127,113 @@ export default function App() {
         });
       });
     }
+
+    // 4. Optional foreground web triggers for Fajr wake-up alarm, Fajr 1st Adhan, and Friday 1st Adhan
+    const extraEvents: {
+      id: string;
+      hhmm: string;
+      label: string;
+      prayerLabel: string;
+      isFajr: boolean;
+    }[] = [];
+
+    if (
+      settings.alerts.Fajr !== 'silent' &&
+      settings.fajrAlarmEnabled &&
+      settings.fajrAlarmMinutesBefore > 0
+    ) {
+      extraEvents.push({
+        id: `${cityNowParts.dateKey}_fajr_alarm_${settings.fajrAlarmMinutesBefore}`,
+        hhmm: applyMinuteOffset(adjustedTodayTimings.Fajr, -settings.fajrAlarmMinutesBefore),
+        label: `منبه الفجر · قبل الفجر بـ ${settings.fajrAlarmMinutesBefore} دقيقة`,
+        prayerLabel: 'منبه الفجر',
+        isFajr: true,
+      });
+    }
+
+    if (
+      settings.alerts.Fajr !== 'silent' &&
+      settings.fajrFirstAdhanEnabled &&
+      settings.fajrFirstAdhanMinutesBefore > 0
+    ) {
+      extraEvents.push({
+        id: `${cityNowParts.dateKey}_fajr_first_${settings.fajrFirstAdhanMinutesBefore}`,
+        hhmm: applyMinuteOffset(adjustedTodayTimings.Fajr, -settings.fajrFirstAdhanMinutesBefore),
+        label: 'الأذان الأول لصلاة الفجر',
+        prayerLabel: 'الفجر (الأذان الأول)',
+        isFajr: true,
+      });
+    }
+
+    if (
+      isFridayDateKey(cityNowParts.dateKey) &&
+      settings.alerts.Dhuhr !== 'silent' &&
+      settings.jumuahFirstAdhanEnabled &&
+      settings.jumuahFirstAdhanMinutesBefore > 0
+    ) {
+      extraEvents.push({
+        id: `${cityNowParts.dateKey}_jumuah_first_${settings.jumuahFirstAdhanMinutesBefore}`,
+        hhmm: applyMinuteOffset(adjustedTodayTimings.Dhuhr, -settings.jumuahFirstAdhanMinutesBefore),
+        label: 'الأذان الأول لصلاة الجمعة',
+        prayerLabel: 'الجمعة (الأذان الأول)',
+        isFajr: false,
+      });
+    }
+
+    extraEvents.forEach((ev) => {
+      if (ev.hhmm !== currentHHMM) return;
+      if (triggeredEventsRef.current.has(ev.id)) return;
+      triggeredEventsRef.current.add(ev.id);
+
+      triggerAdhanVibration();
+      setAudioNotice(null);
+      const activePreset =
+        AUDIO_PRESETS.find((p) => p.id === settings.audioPreset) ?? AUDIO_PRESETS[0];
+
+      if (isSilentOrVibrate()) {
+        setIsPlayingAudio(false);
+        showTransientBanner(`${ev.label} · اهتزاز فقط`);
+        return;
+      }
+
+      clearSilentBannerTimer();
+      setIsPlayingAudio(true);
+      setActiveAdhanBanner(ev.label);
+      setAdhanOverlay({
+        prayerLabel: ev.prayerLabel,
+        timeHHMM: formatTimeDisplay(ev.hhmm, settings.timeFormat),
+        cityLabel: city.nameAr,
+        muezzinLabel: activePreset.labelAr,
+        presetId: settings.audioPreset,
+        isFajr: ev.isFajr,
+        phase: 'adhan',
+        progress: 0,
+        currentSec: 0,
+      });
+      void playAdhanAudio(
+        settings.audioPreset,
+        1,
+        () => {
+          setIsPlayingAudio(false);
+          setActiveAdhanBanner(null);
+          setAdhanOverlay(null);
+        },
+        () => {
+          setIsPlayingAudio(false);
+          setAdhanOverlay(null);
+        },
+        ev.isFajr,
+        (cur, dur) => {
+          if (dur > 0) {
+            setAdhanOverlay((prev) =>
+              prev && prev.phase === 'adhan'
+                ? { ...prev, progress: cur / dur, currentSec: cur }
+                : prev
+            );
+          }
+        }
+      );
+    });
   }, [
     cityNowParts.dateKey,
     cityNowParts.hour,
@@ -996,6 +1244,12 @@ export default function App() {
     settings.audioPreset,
     settings.prePrayerEnabled,
     settings.prePrayerMinutes,
+    settings.fajrAlarmEnabled,
+    settings.fajrAlarmMinutesBefore,
+    settings.fajrFirstAdhanEnabled,
+    settings.fajrFirstAdhanMinutesBefore,
+    settings.jumuahFirstAdhanEnabled,
+    settings.jumuahFirstAdhanMinutesBefore,
     settings.duaAfterAdhanEnabled,
     settings.duaPreset,
     settings.iqamahEnabled,
@@ -1291,6 +1545,11 @@ export default function App() {
       <PermissionsIntroModal
         open={!showSplash && showPermissionsIntro}
         onAcknowledge={handleAcknowledgePermissions}
+      />
+
+      <WhatsNewModal
+        open={!showSplash && !showPermissionsIntro && showWhatsNew}
+        onAcknowledge={handleAcknowledgeWhatsNew}
       />
 
       {showSplash && <SplashScreen onDone={handleSplashDone} />}

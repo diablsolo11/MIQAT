@@ -61,6 +61,12 @@ export interface AppSettings {
   audioPreset: AudioPresetId;
   prePrayerEnabled: boolean;
   prePrayerMinutes: number;
+  fajrAlarmEnabled: boolean;
+  fajrAlarmMinutesBefore: number;
+  fajrFirstAdhanEnabled: boolean;
+  fajrFirstAdhanMinutesBefore: number;
+  jumuahFirstAdhanEnabled: boolean;
+  jumuahFirstAdhanMinutesBefore: number;
   duaAfterAdhanEnabled: boolean;
   duaPreset: DuaPresetId;
   iqamahEnabled: boolean;

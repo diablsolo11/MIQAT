@@ -1414,10 +1414,10 @@ jobs:
               private static final String LEGACY_CHANNEL_ID = "miqat_prayer_alerts";
               public static final String NEXT_CHANNEL_ID = "miqat_next_prayer";
               private static final int NEXT_NOTIF_ID = 9001;
-              // Adhan: 3 vibrations of 3 seconds each separated by 1-second pauses
-              private static final long[] ADHAN_PATTERN = new long[]{0, 3000, 1000, 3000, 1000, 3000};
-              // Pre-prayer reminder & Iqamah: 1 single continuous 3-second vibration
-              private static final long[] REMINDER_PATTERN = new long[]{0, 3000};
+              // Adhan: 1 single continuous 1-second vibration
+              private static final long[] ADHAN_PATTERN = new long[]{0, 1000};
+              // Pre-prayer reminder & Iqamah: 1 single continuous 1-second vibration
+              private static final long[] REMINDER_PATTERN = new long[]{0, 1000};
               private static PowerManager.WakeLock activeWakeLock;
 
               private static void vibratePattern(Context context, long[] pattern) {
@@ -1798,10 +1798,10 @@ jobs:
                   boolean isAdhan = "adhan".equals(kind);
                   boolean isIqamah = "iqamah".equals(kind);
                   boolean showFullScreen = isAdhan || isIqamah;
-                  long wakeMs = isAdhan ? 13000L : 4800L;
-                  long releaseMs = isAdhan ? 11800L : 3600L;
+                  long wakeMs = showFullScreen ? 4000L : 2600L;
+                  long releaseMs = showFullScreen ? 2500L : 1700L;
 
-                  // Hold CPU awake long enough for all three 3s Adhan pulses + 1s pauses (11.0s) or 3s reminder/Iqamah pulse
+                  // Hold CPU awake long enough for the 1s vibration pulse and full-screen wake-up
                   acquireWakeLock(context, wakeMs);
                   if (showFullScreen) {
                       wakeScreenBriefly(context);
