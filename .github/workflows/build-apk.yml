@@ -129,94 +129,92 @@ jobs:
           layout_dir.mkdir(parents=True, exist_ok=True)
           mipmap_any_dir.mkdir(parents=True, exist_ok=True)
 
-          # Styled notification card background matching the app's dark emerald hero card
+          import shutil
+
+          drawable_nodpi_dir = res_dir / "drawable-nodpi"
+          drawable_nodpi_dir.mkdir(parents=True, exist_ok=True)
+          hero_src = Path("public/assets/notif_hero_bg.png")
+          if hero_src.exists():
+              shutil.copyfile(hero_src, drawable_nodpi_dir / "notif_hero_bg.png")
+
+          # Fallback background matching the app's dark emerald hero card
           (drawable_dir / "notif_bg.xml").write_text(textwrap.dedent("""\
           <?xml version="1.0" encoding="utf-8"?>
           <shape xmlns:android="http://schemas.android.com/apk/res/android"
               android:shape="rectangle">
               <gradient
                   android:angle="315"
-                  android:startColor="#FF0B332B"
-                  android:centerColor="#FF092822"
-                  android:endColor="#FF0D1E1B"
+                  android:startColor="#FF0D3E34"
+                  android:centerColor="#FF082620"
+                  android:endColor="#FF061613"
                   android:type="linear" />
               <corners android:radius="20dp" />
               <stroke
                   android:width="1dp"
-                  android:color="#3358D2B6" />
+                  android:color="#3D58D2B6" />
           </shape>
           """), encoding="utf-8")
 
-          # Compact custom RemoteViews layout showing ONLY Next Prayer, 24h time & live ticking countdown
+          # Horizontal mint progress bar matching the hero card inside the app
+          (drawable_dir / "notif_progress.xml").write_text(textwrap.dedent("""\
+          <?xml version="1.0" encoding="utf-8"?>
+          <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+              <item android:id="@android:id/background">
+                  <shape android:shape="rectangle">
+                      <corners android:radius="6dp" />
+                      <solid android:color="#40FFFFFF" />
+                  </shape>
+              </item>
+              <item android:id="@android:id/progress">
+                  <clip>
+                      <shape android:shape="rectangle">
+                          <corners android:radius="6dp" />
+                          <solid android:color="#FF2FC4A0" />
+                      </shape>
+                  </clip>
+              </item>
+          </layer-list>
+          """), encoding="utf-8")
+
+          # Expanded RemoteViews card mirroring the exact app hero card (mosque courtyard photo + Next Prayer + time + live countdown + progress bar)
           (layout_dir / "notif_next_prayer.xml").write_text(textwrap.dedent("""\
           <?xml version="1.0" encoding="utf-8"?>
-          <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+          <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
               android:id="@+id/notif_root"
               android:layout_width="match_parent"
-              android:layout_height="wrap_content"
-              android:background="@drawable/notif_bg"
-              android:gravity="center_vertical"
-              android:layoutDirection="ltr"
-              android:orientation="horizontal"
-              android:paddingLeft="18dp"
-              android:paddingTop="12dp"
-              android:paddingRight="18dp"
-              android:paddingBottom="12dp">
+              android:layout_height="128dp"
+              android:background="@drawable/notif_bg">
+
+              <ImageView
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"
+                  android:scaleType="centerCrop"
+                  android:src="@drawable/notif_hero_bg" />
 
               <LinearLayout
-                  android:layout_width="wrap_content"
-                  android:layout_height="wrap_content"
-                  android:gravity="left"
-                  android:orientation="vertical">
-
-                  <TextView
-                      android:id="@+id/notif_countdown_label"
-                      android:layout_width="wrap_content"
-                      android:layout_height="wrap_content"
-                      android:includeFontPadding="false"
-                      android:singleLine="true"
-                      android:text="يتبقى على الأذان"
-                      android:textColor="#FFB5CCC6"
-                      android:textSize="11sp" />
-
-                  <Chronometer
-                      android:id="@+id/notif_chronometer"
-                      android:layout_width="wrap_content"
-                      android:layout_height="wrap_content"
-                      android:layout_marginTop="2dp"
-                      android:countDown="true"
-                      android:includeFontPadding="false"
-                      android:singleLine="true"
-                      android:textColor="#FFFFFFFF"
-                      android:textSize="22sp"
-                      android:textStyle="bold" />
-              </LinearLayout>
-
-              <LinearLayout
-                  android:layout_width="0dp"
-                  android:layout_height="1dp"
-                  android:layout_weight="1"
-                  android:orientation="horizontal" />
-
-              <LinearLayout
-                  android:layout_width="wrap_content"
-                  android:layout_height="wrap_content"
-                  android:gravity="right"
-                  android:orientation="vertical">
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"
+                  android:gravity="center_vertical"
+                  android:layoutDirection="ltr"
+                  android:orientation="vertical"
+                  android:paddingLeft="20dp"
+                  android:paddingTop="14dp"
+                  android:paddingRight="20dp"
+                  android:paddingBottom="14dp">
 
                   <TextView
                       android:id="@+id/notif_next_label"
-                      android:layout_width="wrap_content"
+                      android:layout_width="match_parent"
                       android:layout_height="wrap_content"
                       android:gravity="right"
                       android:includeFontPadding="false"
                       android:singleLine="true"
                       android:text="الصلاة القادمة"
                       android:textColor="#FF7FE6CC"
-                      android:textSize="11sp" />
+                      android:textSize="12sp" />
 
                   <LinearLayout
-                      android:layout_width="wrap_content"
+                      android:layout_width="match_parent"
                       android:layout_height="wrap_content"
                       android:layout_marginTop="2dp"
                       android:gravity="center_vertical|right"
@@ -226,12 +224,12 @@ jobs:
                           android:id="@+id/notif_prayer_time"
                           android:layout_width="wrap_content"
                           android:layout_height="wrap_content"
-                          android:layout_marginRight="8dp"
+                          android:layout_marginRight="10dp"
                           android:includeFontPadding="false"
                           android:singleLine="true"
                           android:text="--:--"
-                          android:textColor="#FFE0EDE9"
-                          android:textSize="15sp" />
+                          android:textColor="#FFE5F1EE"
+                          android:textSize="17sp" />
 
                       <TextView
                           android:id="@+id/notif_prayer_name"
@@ -241,11 +239,161 @@ jobs:
                           android:singleLine="true"
                           android:text="الفجر"
                           android:textColor="#FFFFFFFF"
-                          android:textSize="22sp"
+                          android:textSize="28sp"
                           android:textStyle="bold" />
                   </LinearLayout>
+
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="6dp"
+                      android:gravity="center_vertical|right"
+                      android:orientation="horizontal">
+
+                      <Chronometer
+                          android:id="@+id/notif_chronometer"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:layout_marginRight="10dp"
+                          android:countDown="true"
+                          android:includeFontPadding="false"
+                          android:singleLine="true"
+                          android:textColor="#FFFFFFFF"
+                          android:textSize="18sp"
+                          android:textStyle="bold" />
+
+                      <TextView
+                          android:id="@+id/notif_countdown_label"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:includeFontPadding="false"
+                          android:singleLine="true"
+                          android:text="يتبقى على الأذان"
+                          android:textColor="#FFD0E0DC"
+                          android:textSize="12sp" />
+                  </LinearLayout>
+
+                  <ProgressBar
+                      android:id="@+id/notif_progress_bar"
+                      style="?android:attr/progressBarStyleHorizontal"
+                      android:layout_width="match_parent"
+                      android:layout_height="5dp"
+                      android:layout_marginTop="10dp"
+                      android:max="100"
+                      android:progress="0"
+                      android:progressDrawable="@drawable/notif_progress" />
               </LinearLayout>
-          </LinearLayout>
+          </FrameLayout>
+          """), encoding="utf-8")
+
+          # Compact collapsed shade view with the SAME mosque hero courtyard image so it never clips on One UI
+          (layout_dir / "notif_next_prayer_compact.xml").write_text(textwrap.dedent("""\
+          <?xml version="1.0" encoding="utf-8"?>
+          <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:id="@+id/notif_compact_root"
+              android:layout_width="match_parent"
+              android:layout_height="64dp"
+              android:background="@drawable/notif_bg">
+
+              <ImageView
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"
+                  android:scaleType="centerCrop"
+                  android:src="@drawable/notif_hero_bg" />
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"
+                  android:gravity="center_vertical"
+                  android:layoutDirection="ltr"
+                  android:orientation="horizontal"
+                  android:paddingLeft="16dp"
+                  android:paddingTop="8dp"
+                  android:paddingRight="16dp"
+                  android:paddingBottom="8dp">
+
+                  <LinearLayout
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:gravity="left"
+                      android:orientation="vertical">
+
+                      <TextView
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:includeFontPadding="false"
+                          android:singleLine="true"
+                          android:text="يتبقى على الأذان"
+                          android:textColor="#FFD0E0DC"
+                          android:textSize="10sp" />
+
+                      <Chronometer
+                          android:id="@+id/notif_chronometer"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="2dp"
+                          android:countDown="true"
+                          android:includeFontPadding="false"
+                          android:singleLine="true"
+                          android:textColor="#FFFFFFFF"
+                          android:textSize="19sp"
+                          android:textStyle="bold" />
+                  </LinearLayout>
+
+                  <LinearLayout
+                      android:layout_width="0dp"
+                      android:layout_height="1dp"
+                      android:layout_weight="1"
+                      android:orientation="horizontal" />
+
+                  <LinearLayout
+                      android:layout_width="wrap_content"
+                      android:layout_height="wrap_content"
+                      android:gravity="right"
+                      android:orientation="vertical">
+
+                      <TextView
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:gravity="right"
+                          android:includeFontPadding="false"
+                          android:singleLine="true"
+                          android:text="الصلاة القادمة"
+                          android:textColor="#FF7FE6CC"
+                          android:textSize="10sp" />
+
+                      <LinearLayout
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:layout_marginTop="1dp"
+                          android:gravity="center_vertical|right"
+                          android:orientation="horizontal">
+
+                          <TextView
+                              android:id="@+id/notif_prayer_time"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:layout_marginRight="7dp"
+                              android:includeFontPadding="false"
+                              android:singleLine="true"
+                              android:text="--:--"
+                              android:textColor="#FFE5F1EE"
+                              android:textSize="14sp" />
+
+                          <TextView
+                              android:id="@+id/notif_prayer_name"
+                              android:layout_width="wrap_content"
+                              android:layout_height="wrap_content"
+                              android:includeFontPadding="false"
+                              android:singleLine="true"
+                              android:text="الفجر"
+                              android:textColor="#FFFFFFFF"
+                              android:textSize="20sp"
+                              android:textStyle="bold" />
+                      </LinearLayout>
+                  </LinearLayout>
+              </LinearLayout>
+          </FrameLayout>
           """), encoding="utf-8")
 
           # CRITICAL: Remove Capacitor's default blue icon overrides (drawable-v24 overrides drawable on Android 7+)
@@ -717,6 +865,7 @@ jobs:
                       fullScreenIntent.putExtra("cityLabel", cityLabel != null ? cityLabel : "");
                       fullScreenIntent.putExtra("muezzinLabel", muezzinLabel != null ? muezzinLabel : "");
                       fullScreenIntent.putExtra("isFajr", isFajr);
+                      fullScreenIntent.putExtra("audioAsset", audioAsset != null ? audioAsset : "");
                   }
 
                   Notification notif = AlarmReceiver.buildNotification(this, activeNotifId, title, body, true, fullScreenIntent);
@@ -779,10 +928,10 @@ jobs:
               public static final String CHANNEL_ID = "miqat_prayer_alerts";
               public static final String NEXT_CHANNEL_ID = "miqat_next_prayer";
               private static final int NEXT_NOTIF_ID = 9001;
-              // Adhan: 3 consecutive vibrations, EACH lasting 2 seconds (7s total)
-              private static final long[] ADHAN_PATTERN = new long[]{0, 2000, 500, 2000, 500, 2000};
-              // Pre-prayer reminder & Iqamah: 1 single continuous 2-second vibration
-              private static final long[] REMINDER_PATTERN = new long[]{0, 2000};
+              // Adhan: 3 consecutive vibrations, EACH lasting 1 second (3.8s total)
+              private static final long[] ADHAN_PATTERN = new long[]{0, 1000, 400, 1000, 400, 1000};
+              // Pre-prayer reminder & Iqamah: 1 single continuous 1-second vibration
+              private static final long[] REMINDER_PATTERN = new long[]{0, 1000};
               private static PowerManager.WakeLock activeWakeLock;
 
               private static void vibratePattern(Context context, long[] pattern) {
@@ -901,25 +1050,32 @@ jobs:
                       String label = prefs.getString("label", null);
                       String time = prefs.getString("time", null);
                       long targetMs = prefs.getLong("targetMs", 0L);
+                      int progressPct = prefs.getInt("progressPct", 0);
                       if (label != null && time != null) {
-                          updateNextPrayerNotification(context, label, time, targetMs);
+                          updateNextPrayerNotification(context, label, time, targetMs, progressPct);
                       }
                   } catch (Exception ignored) {
                   }
               }
 
               public static void updateNextPrayerNotification(Context context, String prayerLabel, String timeHHMM) {
-                  updateNextPrayerNotification(context, prayerLabel, timeHHMM, 0L);
+                  updateNextPrayerNotification(context, prayerLabel, timeHHMM, 0L, 0);
               }
 
               public static void updateNextPrayerNotification(Context context, String prayerLabel, String timeHHMM, long targetEpochMs) {
+                  updateNextPrayerNotification(context, prayerLabel, timeHHMM, targetEpochMs, 0);
+              }
+
+              public static void updateNextPrayerNotification(Context context, String prayerLabel, String timeHHMM, long targetEpochMs, int progressPct) {
                   if (prayerLabel == null || prayerLabel.isEmpty() || timeHHMM == null || timeHHMM.isEmpty()) return;
                   try {
+                      int clampedProgress = Math.max(0, Math.min(100, progressPct));
                       SharedPreferences prefs = context.getSharedPreferences(NEXT_PREFS, Context.MODE_PRIVATE);
                       prefs.edit()
                           .putString("label", prayerLabel)
                           .putString("time", timeHHMM)
                           .putLong("targetMs", targetEpochMs)
+                          .putInt("progressPct", clampedProgress)
                           .apply();
 
                       NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -935,19 +1091,27 @@ jobs:
                           PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
                       );
 
-                      RemoteViews rv = new RemoteViews(context.getPackageName(), R.layout.notif_next_prayer);
-                      rv.setTextViewText(R.id.notif_prayer_name, prayerLabel);
-                      rv.setTextViewText(R.id.notif_prayer_time, timeHHMM);
-
                       long nowMs = System.currentTimeMillis();
-                      if (targetEpochMs > nowMs) {
-                          long base = SystemClock.elapsedRealtime() + Math.max(0L, targetEpochMs - nowMs);
-                          rv.setChronometer(R.id.notif_chronometer, base, null, true);
-                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                              rv.setChronometerCountDown(R.id.notif_chronometer, true);
-                          }
-                      } else {
-                          rv.setChronometer(R.id.notif_chronometer, SystemClock.elapsedRealtime(), null, false);
+                      long chronoBase = targetEpochMs > nowMs
+                          ? SystemClock.elapsedRealtime() + Math.max(0L, targetEpochMs - nowMs)
+                          : SystemClock.elapsedRealtime();
+                      boolean running = targetEpochMs > nowMs;
+
+                      RemoteViews bigRv = new RemoteViews(context.getPackageName(), R.layout.notif_next_prayer);
+                      bigRv.setTextViewText(R.id.notif_prayer_name, prayerLabel);
+                      bigRv.setTextViewText(R.id.notif_prayer_time, timeHHMM);
+                      bigRv.setProgressBar(R.id.notif_progress_bar, 100, clampedProgress, false);
+                      bigRv.setChronometer(R.id.notif_chronometer, chronoBase, null, running);
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                          bigRv.setChronometerCountDown(R.id.notif_chronometer, true);
+                      }
+
+                      RemoteViews compactRv = new RemoteViews(context.getPackageName(), R.layout.notif_next_prayer_compact);
+                      compactRv.setTextViewText(R.id.notif_prayer_name, prayerLabel);
+                      compactRv.setTextViewText(R.id.notif_prayer_time, timeHHMM);
+                      compactRv.setChronometer(R.id.notif_chronometer, chronoBase, null, running);
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                          compactRv.setChronometerCountDown(R.id.notif_chronometer, true);
                       }
 
                       Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
@@ -967,10 +1131,10 @@ jobs:
                           .setPriority(Notification.PRIORITY_LOW);
 
                       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                          builder.setCustomContentView(rv);
-                          builder.setCustomBigContentView(rv);
+                          builder.setCustomContentView(compactRv);
+                          builder.setCustomBigContentView(bigRv);
                       } else {
-                          builder.setContent(rv);
+                          builder.setContent(bigRv);
                       }
 
                       nm.notify(NEXT_NOTIF_ID, builder.build());
@@ -1088,10 +1252,10 @@ jobs:
                       mode == AudioManager.RINGER_MODE_SILENT || mode == AudioManager.RINGER_MODE_VIBRATE;
 
                   boolean isAdhan = "adhan".equals(kind);
-                  long wakeMs = isAdhan ? 8500L : 3500L;
-                  long releaseMs = isAdhan ? 7600L : 2600L;
+                  long wakeMs = isAdhan ? 5500L : 2500L;
+                  long releaseMs = isAdhan ? 4600L : 1600L;
 
-                  // Hold CPU awake long enough for all three 2s Adhan pulses (7s) or the 2s reminder pulse
+                  // Hold CPU awake long enough for all three 1s Adhan pulses (3.8s) or the 1s reminder pulse
                   acquireWakeLock(context, wakeMs);
                   if (isAdhan) {
                       vibrateAdhan(context);
@@ -1204,8 +1368,16 @@ jobs:
                   "لَا إِلَهَ إِلَّا اللَّهُ"
               };
 
-              private static final int[] REGULAR_WEIGHTS = new int[]{8, 8, 9, 9, 10, 10, 8, 8, 8, 8, 7, 7};
-              private static final int[] FAJR_WEIGHTS = new int[]{7, 7, 8, 8, 8, 8, 7, 7, 7, 7, 7, 7, 6, 6};
+              private static final double[] STARTS_DOSARI_REG = new double[]{0.0, 15.2, 34.4, 51.1, 66.9, 81.0, 95.6, 106.7, 119.5, 129.8, 140.9, 156.2};
+              private static final double[] STARTS_DOSARI_FAJR = new double[]{0.6, 18.0, 36.4, 52.0, 69.2, 82.3, 96.0, 106.0, 115.7, 124.0, 134.8, 146.8, 158.0, 167.3};
+              private static final double[] STARTS_ALAFASY_REG = new double[]{0.0, 12.7, 25.8, 42.5, 58.0, 77.6, 94.0, 107.7, 124.1, 140.1, 156.5, 172.5};
+              private static final double[] STARTS_ALAFASY_FAJR = new double[]{0.7, 5.9, 20.7, 35.4, 51.7, 67.6, 81.2, 94.0, 105.4, 116.6, 129.0, 141.1, 157.5, 170.0};
+              private static final double[] STARTS_SURAYHI = new double[]{0.0, 15.9, 32.2, 47.3, 64.8, 78.8, 94.1, 108.7, 125.4, 140.3, 157.7, 172.3};
+              private static final double[] STARTS_MAKKAH = new double[]{0.0, 10.0, 24.7, 42.7, 63.4, 81.7, 100.6, 117.3, 135.1, 150.0, 169.3, 179.3};
+              private static final double[] STARTS_MADINAH = new double[]{3.3, 24.9, 43.6, 67.3, 90.6, 110.7, 127.5, 146.4, 163.4, 173.1, 183.9, 190.8};
+              private static final double[] STARTS_QATAMI = new double[]{0.0, 13.9, 27.3, 38.3, 48.1, 58.9, 67.8, 77.9, 89.2, 98.5, 110.1, 119.7};
+              private static final double[] STARTS_SLIMANE = new double[]{0.1, 17.6, 33.3, 50.9, 68.8, 89.6, 106.5, 125.0, 141.9, 160.6, 178.6, 186.5};
+              private static final double VOICE_SYNC_LAG_SEC = 0.4;
 
               private static final String DUA_TEXT =
                   "اللَّهُمَّ رَبَّ هَذِهِ الدَّعْوَةِ التَّامَّةِ، وَالصَّلَاةِ الْقَائِمَةِ، آتِ مُحَمَّدًا الْوَسِيلَةَ وَالْفَضِيلَةَ، وَابْعَثْهُ مَقَامًا مَحْمُودًا الَّذِي وَعَدْتَهُ";
@@ -1225,6 +1397,7 @@ jobs:
 
               private int notifId = 0;
               private boolean isFajr = false;
+              private String audioAsset = "";
               private int sceneIdx = 0;
               private int lastPhraseIdx = -1;
               private String lastPhase = "";
@@ -1246,6 +1419,34 @@ jobs:
                       value,
                       getResources().getDisplayMetrics()
                   ));
+              }
+
+              private double[] resolveStartTimes() {
+                  if (audioAsset != null) {
+                      if (audioAsset.contains("alafasy_regular")) return STARTS_ALAFASY_REG;
+                      if (audioAsset.contains("alafasy")) return STARTS_ALAFASY_FAJR;
+                      if (audioAsset.contains("dosari_regular")) return STARTS_DOSARI_REG;
+                      if (audioAsset.contains("dosari")) return STARTS_DOSARI_FAJR;
+                      if (audioAsset.contains("surayhi")) return STARTS_SURAYHI;
+                      if (audioAsset.contains("makkah")) return STARTS_MAKKAH;
+                      if (audioAsset.contains("madinah")) return STARTS_MADINAH;
+                      if (audioAsset.contains("qatami")) return STARTS_QATAMI;
+                      if (audioAsset.contains("slimane")) return STARTS_SLIMANE;
+                  }
+                  return isFajr ? STARTS_DOSARI_FAJR : STARTS_DOSARI_REG;
+              }
+
+              private int resolvePhraseIndexAtSec(double[] starts, double sec) {
+                  double adjusted = Math.max(0.0, sec - VOICE_SYNC_LAG_SEC);
+                  int idx = 0;
+                  for (int i = 0; i < starts.length; i++) {
+                      if (adjusted >= starts[i]) {
+                          idx = i;
+                      } else {
+                          break;
+                      }
+                  }
+                  return idx;
               }
 
               private final Runnable syncTicker = new Runnable() {
@@ -1274,10 +1475,13 @@ jobs:
                           progressTrack.setVisibility(View.VISIBLE);
                           activePhraseView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32);
 
-                          int pct = AlarmPlaybackService.getCurrentProgressPercent();
-                          String[] phrases = isFajr ? FAJR_PHRASES : REGULAR_PHRASES;
-                          int[] weights = isFajr ? FAJR_WEIGHTS : REGULAR_WEIGHTS;
-                          int idx = resolvePhraseIndex(weights, pct);
+                          double elapsedSec = 0.0;
+                          if (AlarmPlaybackService.isPlaying && AlarmPlaybackService.activeStartMs > 0L) {
+                              elapsedSec = Math.max(0.0, (System.currentTimeMillis() - AlarmPlaybackService.activeStartMs) / 1000.0);
+                          }
+                          double[] starts = resolveStartTimes();
+                          String[] phrases = starts.length == FAJR_PHRASES.length ? FAJR_PHRASES : REGULAR_PHRASES;
+                          int idx = resolvePhraseIndexAtSec(starts, elapsedSec);
                           if (idx != lastPhraseIdx) {
                               lastPhraseIdx = idx;
                               prevPhraseView.setText(idx > 0 ? phrases[idx - 1] : "");
@@ -1287,14 +1491,15 @@ jobs:
                               fade.setDuration(420);
                               activePhraseView.startAnimation(fade);
                           }
+                          int pct = AlarmPlaybackService.getCurrentProgressPercent();
                           int trackWidth = progressTrack.getWidth();
                           if (trackWidth > 0) {
                               ViewGroup.LayoutParams lp = progressFill.getLayoutParams();
-                              lp.width = Math.max(dp(10), (trackWidth * Math.max(4, pct)) / 100);
+                              lp.width = Math.max(dp(6), (trackWidth * Math.max(2, pct)) / 100);
                               progressFill.setLayoutParams(lp);
                           }
                       }
-                      uiHandler.postDelayed(this, 300);
+                      uiHandler.postDelayed(this, 250);
                   }
               };
 
@@ -1306,16 +1511,6 @@ jobs:
                       uiHandler.postDelayed(this, 9000);
                   }
               };
-
-              private int resolvePhraseIndex(int[] weights, int pct) {
-                  int clamped = Math.max(0, Math.min(99, pct));
-                  int acc = 0;
-                  for (int i = 0; i < weights.length; i++) {
-                      acc += weights[i];
-                      if (clamped < acc) return i;
-                  }
-                  return weights.length - 1;
-              }
 
               private void loadMosqueScene(int index) {
                   try (InputStream is = getAssets().open(MOSQUE_ASSETS[index])) {
@@ -1356,14 +1551,29 @@ jobs:
                   getWindow().addFlags(
                       WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON |
                       WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED |
-                      WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                      WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON |
+                      WindowManager.LayoutParams.FLAG_FULLSCREEN
                   );
+                  View decor = getWindow().getDecorView();
+                  if (decor != null) {
+                      decor.setSystemUiVisibility(
+                          View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
+                          View.SYSTEM_UI_FLAG_FULLSCREEN |
+                          View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+                          View.SYSTEM_UI_FLAG_LAYOUT_STABLE |
+                          View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN |
+                          View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                      );
+                  }
+                  setFinishOnTouchOutside(false);
               }
 
               private void readIntentExtras(Intent intent) {
                   if (intent == null) return;
                   notifId = intent.getIntExtra("id", 0);
                   isFajr = intent.getBooleanExtra("isFajr", false);
+                  String asset = intent.getStringExtra("audioAsset");
+                  audioAsset = asset != null ? asset : "";
                   String prayerLabel = intent.getStringExtra("prayerLabel");
                   String timeHHMM = intent.getStringExtra("timeHHMM");
                   String cityLabel = intent.getStringExtra("cityLabel");
@@ -1379,6 +1589,11 @@ jobs:
                   muezzinView.setText(muezzinLabel != null ? muezzinLabel : "");
                   lastPhraseIdx = -1;
                   lastPhase = "";
+              }
+
+              @Override
+              public void onBackPressed() {
+                  // Intentionally locked so user cannot dismiss Adhan accidentally; use the small top stop button
               }
 
               @Override
@@ -1415,10 +1630,45 @@ jobs:
                   LinearLayout content = new LinearLayout(this);
                   content.setOrientation(LinearLayout.VERTICAL);
                   content.setGravity(Gravity.CENTER_HORIZONTAL);
-                  content.setPadding(dp(24), dp(54), dp(24), dp(42));
+                  content.setPadding(dp(24), dp(28), dp(24), dp(42));
                   root.addView(content, new FrameLayout.LayoutParams(
                       ViewGroup.LayoutParams.MATCH_PARENT,
                       ViewGroup.LayoutParams.MATCH_PARENT
+                  ));
+
+                  // Discreet stop button tucked at the very top corner so it cannot be tapped accidentally
+                  LinearLayout topBar = new LinearLayout(this);
+                  topBar.setOrientation(LinearLayout.HORIZONTAL);
+                  topBar.setGravity(Gravity.LEFT | Gravity.CENTER_VERTICAL);
+                  topBar.setPadding(0, dp(10), 0, dp(6));
+                  content.addView(topBar, new LinearLayout.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                  ));
+
+                  Button stopBtn = new Button(this);
+                  stopBtn.setText("إيقاف");
+                  stopBtn.setAllCaps(false);
+                  stopBtn.setTextColor(Color.parseColor("#D9FFFFFF"));
+                  stopBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                  stopBtn.setTypeface(Typeface.DEFAULT_BOLD);
+                  GradientDrawable btnBg = new GradientDrawable();
+                  btnBg.setColor(Color.parseColor("#24FFFFFF"));
+                  btnBg.setStroke(dp(1), Color.parseColor("#38FFFFFF"));
+                  btnBg.setCornerRadius(dp(999));
+                  stopBtn.setBackground(btnBg);
+                  stopBtn.setMinHeight(0);
+                  stopBtn.setMinimumHeight(0);
+                  stopBtn.setPadding(dp(16), dp(8), dp(16), dp(8));
+                  stopBtn.setOnClickListener(v -> {
+                      AlarmReceiver.stopActivePlayback(AdhanActivity.this);
+                      if (notifId != 0) {
+                          NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                          if (nm != null) nm.cancel(notifId);
+                      }
+                      finish();
+                  });
+                  topBar.addView(stopBtn, new LinearLayout.LayoutParams(
+                      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
                   ));
 
                   phaseLabelView = new TextView(this);
@@ -1426,7 +1676,11 @@ jobs:
                   phaseLabelView.setTextColor(Color.parseColor("#7FE6CC"));
                   phaseLabelView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
                   phaseLabelView.setGravity(Gravity.CENTER);
-                  content.addView(phaseLabelView);
+                  LinearLayout.LayoutParams phaseLp = new LinearLayout.LayoutParams(
+                      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                  );
+                  phaseLp.topMargin = dp(12);
+                  content.addView(phaseLabelView, phaseLp);
 
                   prayerTitleView = new TextView(this);
                   prayerTitleView.setTextColor(Color.parseColor("#F6F1E4"));
@@ -1503,41 +1757,15 @@ jobs:
                   fillBg.setCornerRadius(dp(4));
                   fill.setBackground(fillBg);
                   progressFill = fill;
-                  track.addView(fill, new FrameLayout.LayoutParams(dp(14), dp(4)));
+                  track.addView(fill, new FrameLayout.LayoutParams(dp(8), dp(4)));
 
-                  // Footer
+                  // Quiet footer: muezzin name only (no stop button down here)
                   muezzinView = new TextView(this);
                   muezzinView.setTextColor(Color.parseColor("#B8FFFFFF"));
                   muezzinView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
                   muezzinView.setGravity(Gravity.CENTER);
-                  LinearLayout.LayoutParams muezzinLp = new LinearLayout.LayoutParams(
+                  content.addView(muezzinView, new LinearLayout.LayoutParams(
                       ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                  );
-                  muezzinLp.bottomMargin = dp(16);
-                  content.addView(muezzinView, muezzinLp);
-
-                  Button stopBtn = new Button(this);
-                  stopBtn.setText("إيقاف الأذان");
-                  stopBtn.setAllCaps(false);
-                  stopBtn.setTextColor(Color.WHITE);
-                  stopBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-                  stopBtn.setTypeface(Typeface.DEFAULT_BOLD);
-                  GradientDrawable btnBg = new GradientDrawable();
-                  btnBg.setColor(Color.parseColor("#2EFFFFFF"));
-                  btnBg.setStroke(dp(1), Color.parseColor("#44FFFFFF"));
-                  btnBg.setCornerRadius(dp(16));
-                  stopBtn.setBackground(btnBg);
-                  stopBtn.setPadding(dp(34), dp(12), dp(34), dp(12));
-                  stopBtn.setOnClickListener(v -> {
-                      AlarmReceiver.stopActivePlayback(AdhanActivity.this);
-                      if (notifId != 0) {
-                          NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-                          if (nm != null) nm.cancel(notifId);
-                      }
-                      finish();
-                  });
-                  content.addView(stopBtn, new LinearLayout.LayoutParams(
-                      ViewGroup.LayoutParams.WRAP_CONTENT, dp(50)
                   ));
 
                   setContentView(root);
@@ -1555,6 +1783,7 @@ jobs:
               protected void onResume() {
                   super.onResume();
                   activeRef = new WeakReference<>(this);
+                  applyLockScreenFlags();
                   uiHandler.removeCallbacks(sceneRotator);
                   uiHandler.removeCallbacks(syncTicker);
                   uiHandler.post(sceneRotator);
@@ -1698,8 +1927,8 @@ jobs:
                   }
 
                   @JavascriptInterface
-                  public void updateNextPrayerNotification(String label, String timeHHMM, double targetEpochMs) {
-                      AlarmReceiver.updateNextPrayerNotification(MainActivity.this, label, timeHHMM, (long) targetEpochMs);
+                  public void updateNextPrayerNotification(String label, String timeHHMM, double targetEpochMs, double progressPct) {
+                      AlarmReceiver.updateNextPrayerNotification(MainActivity.this, label, timeHHMM, (long) targetEpochMs, (int) Math.round(progressPct));
                   }
 
                   @JavascriptInterface

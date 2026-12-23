@@ -31,7 +31,12 @@ interface MiqatNativeBridge {
   stopPlayback?: () => void;
   isIgnoringBatteryOptimizations?: () => boolean;
   requestIgnoreBatteryOptimizations?: () => void;
-  updateNextPrayerNotification?: (label: string, timeHHMM: string, targetEpochMs: number) => void;
+  updateNextPrayerNotification?: (
+    label: string,
+    timeHHMM: string,
+    targetEpochMs: number,
+    progressPercent?: number
+  ) => void;
 }
 
 declare global {
@@ -40,11 +45,11 @@ declare global {
   }
 }
 
-/** Adhan vibration: 3 consecutive pulses, EACH lasting 2 seconds (2000ms). */
-const ADHAN_VIBRATION_PATTERN = [2000, 500, 2000, 500, 2000];
+/** Adhan vibration: 3 consecutive pulses, EACH lasting 1 second (1000ms). */
+const ADHAN_VIBRATION_PATTERN = [1000, 400, 1000, 400, 1000];
 
-/** Pre-prayer & Iqamah vibration: 1 single continuous 2-second pulse. */
-const REMINDER_VIBRATION_PATTERN = [2000];
+/** Pre-prayer & Iqamah vibration: 1 single continuous 1-second pulse. */
+const REMINDER_VIBRATION_PATTERN = [1000];
 
 /** True when running inside the Capacitor Android APK with native AlarmManager support. */
 export function hasNativeAlarmScheduler(): boolean {
@@ -64,14 +69,20 @@ export function scheduleNativeAlarms(alarms: NativeScheduledAlarm[]): boolean {
   return false;
 }
 
-/** Updates the compact persistent notification in Android's status bar shade (next prayer, time & live countdown). */
+/** Updates the hero-styled persistent notification in Android's status bar shade. */
 export function updateNextPrayerNotification(
   prayerLabelAr: string,
   timeHHMM: string,
-  targetEpochMs: number
+  targetEpochMs: number,
+  progressPercent = 0
 ): void {
   try {
-    window.MiqatNative?.updateNextPrayerNotification?.(prayerLabelAr, timeHHMM, targetEpochMs);
+    window.MiqatNative?.updateNextPrayerNotification?.(
+      prayerLabelAr,
+      timeHHMM,
+      targetEpochMs,
+      Math.max(0, Math.min(100, Math.round(progressPercent)))
+    );
   } catch {
     // ignore
   }

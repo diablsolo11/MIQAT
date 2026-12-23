@@ -452,16 +452,23 @@ export default function App() {
     vibrateReminderPattern();
   }, []);
 
-  // Keep the compact status-bar notification synced with the next prayer, its 24h time & live countdown
+  // Keep the hero-styled status-bar notification synced with the next prayer, 24h time, live countdown & progress bar
+  const notifProgressBucket = Math.floor(nextPrayer.progressPercent / 5) * 5;
   useEffect(() => {
     if (!hasNativeAlarmScheduler()) return;
     const targetDateKey = nextPrayer.isTomorrow ? tomorrowSchedule.dateKey : todaySchedule.dateKey;
     const targetEpochMs = cityWallClockToEpochMs(targetDateKey, nextPrayer.timeHHMM, city.timezone);
-    updateNextPrayerNotification(PRAYER_LABELS[nextPrayer.key], nextPrayer.timeHHMM, targetEpochMs);
+    updateNextPrayerNotification(
+      PRAYER_LABELS[nextPrayer.key],
+      nextPrayer.timeHHMM,
+      targetEpochMs,
+      notifProgressBucket
+    );
   }, [
     nextPrayer.key,
     nextPrayer.timeHHMM,
     nextPrayer.isTomorrow,
+    notifProgressBucket,
     todaySchedule.dateKey,
     tomorrowSchedule.dateKey,
     city.timezone,
@@ -480,9 +487,11 @@ export default function App() {
         timeHHMM: formatTimeDisplay(nextPrayer.timeHHMM, settings.timeFormat),
         cityLabel: city.nameAr,
         muezzinLabel: preset.labelAr,
+        presetId: preset.id,
         isFajr: false,
         phase: 'adhan',
         progress: 0,
+        currentSec: 0,
       });
       void playAdhanAudio(
         preset.id,
@@ -501,7 +510,9 @@ export default function App() {
         (cur, dur) => {
           if (dur > 0) {
             setAdhanOverlay((prev) =>
-              prev && prev.phase === 'adhan' ? { ...prev, progress: cur / dur } : prev
+              prev && prev.phase === 'adhan'
+                ? { ...prev, progress: cur / dur, currentSec: cur }
+                : prev
             );
           }
         }
@@ -687,7 +698,7 @@ export default function App() {
         return;
       }
 
-      // Normal phone mode: 3x2s vibrations + full Adhan audio (+ optional Dua after Adhan) + full-screen popup
+      // Normal phone mode: 3x1s vibrations + full Adhan audio (+ optional Dua after Adhan) + full-screen popup
       const activePreset =
         AUDIO_PRESETS.find((p) => p.id === settings.audioPreset) ?? AUDIO_PRESETS[0];
       clearSilentBannerTimer();
@@ -698,9 +709,11 @@ export default function App() {
         timeHHMM: formatTimeDisplay(adjustedTodayTimings[key], settings.timeFormat),
         cityLabel: city.nameAr,
         muezzinLabel: activePreset.labelAr,
+        presetId: settings.audioPreset,
         isFajr: key === 'Fajr',
         phase: 'adhan',
         progress: 0,
+        currentSec: 0,
       });
 
       void playAdhanAudio(
@@ -739,7 +752,9 @@ export default function App() {
         (cur, dur) => {
           if (dur > 0) {
             setAdhanOverlay((prev) =>
-              prev && prev.phase === 'adhan' ? { ...prev, progress: cur / dur } : prev
+              prev && prev.phase === 'adhan'
+                ? { ...prev, progress: cur / dur, currentSec: cur }
+                : prev
             );
           }
         }
