@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { CALCULATION_METHODS } from '../data/cities';
 import { AUDIO_PRESETS } from '../lib/adhanAudio';
+import { formatDetailedLocationAr } from '../lib/geolocation';
 import {
   PRAYER_LABELS,
   PRAYER_ORDER,
@@ -129,6 +130,12 @@ export function PrayerTimesView({
                 <span>{locating ? 'جاري تحديد ولايتك...' : 'تحديد ولايتي تلقائياً'}</span>
               </button>
             </div>
+
+            {(city.municipalityAr || city.cityDetailAr) && (
+              <p className="text-[11px] sm:text-xs text-white/75 leading-snug">
+                {formatDetailedLocationAr(city)}
+              </p>
+            )}
 
             {locationNotice && (
               <p

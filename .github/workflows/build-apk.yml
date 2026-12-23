@@ -90,6 +90,17 @@ jobs:
                           <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                       </intent-filter>
                   </receiver>
+                  <receiver
+                      android:name=".MiqatWidgetProvider"
+                      android:exported="true"
+                      android:label="ميقات - الصلاة القادمة">
+                      <intent-filter>
+                          <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                      </intent-filter>
+                      <meta-data
+                          android:name="android.appwidget.provider"
+                          android:resource="@xml/miqat_widget_info" />
+                  </receiver>
           """)
           if '".AlarmReceiver"' not in m:
               m = m.replace("</application>", receivers_xml + "\n    </application>")
@@ -113,6 +124,20 @@ jobs:
                           android:exported="false"
                           android:foregroundServiceType="mediaPlayback" />
                   """)
+              if '".MiqatWidgetProvider"' not in m:
+                  extra_xml += textwrap.dedent("""\
+                      <receiver
+                          android:name=".MiqatWidgetProvider"
+                          android:exported="true"
+                          android:label="ميقات - الصلاة القادمة">
+                          <intent-filter>
+                              <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                          </intent-filter>
+                          <meta-data
+                              android:name="android.appwidget.provider"
+                              android:resource="@xml/miqat_widget_info" />
+                      </receiver>
+                  """)
               if extra_xml:
                   m = m.replace("</application>", extra_xml + "\n    </application>")
           manifest_path.write_text(m, encoding="utf-8")
@@ -124,10 +149,12 @@ jobs:
           drawable_dir = res_dir / "drawable"
           drawable_v24_dir = res_dir / "drawable-v24"
           layout_dir = res_dir / "layout"
+          xml_dir = res_dir / "xml"
           mipmap_any_dir = res_dir / "mipmap-anydpi-v26"
           drawable_dir.mkdir(parents=True, exist_ok=True)
           drawable_v24_dir.mkdir(parents=True, exist_ok=True)
           layout_dir.mkdir(parents=True, exist_ok=True)
+          xml_dir.mkdir(parents=True, exist_ok=True)
           mipmap_any_dir.mkdir(parents=True, exist_ok=True)
 
           import shutil
@@ -137,6 +164,154 @@ jobs:
           hero_src = Path("public/assets/notif_hero_bg.png")
           if hero_src.exists():
               shutil.copyfile(hero_src, drawable_nodpi_dir / "notif_hero_bg.png")
+
+          # Home-screen widget metadata (4x2 sleek emerald frosted-glass prayer card)
+          (xml_dir / "miqat_widget_info.xml").write_text(textwrap.dedent("""\
+          <?xml version="1.0" encoding="utf-8"?>
+          <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+              android:initialLayout="@layout/widget_next_prayer"
+              android:minWidth="250dp"
+              android:minHeight="100dp"
+              android:minResizeWidth="220dp"
+              android:minResizeHeight="92dp"
+              android:previewImage="@drawable/notif_hero_bg"
+              android:resizeMode="horizontal|vertical"
+              android:targetCellWidth="4"
+              android:targetCellHeight="2"
+              android:updatePeriodMillis="1800000"
+              android:widgetCategory="home_screen" />
+          """), encoding="utf-8")
+
+          # Home-screen widget layout mirroring the app's frosted-glass emerald mosque courtyard card
+          (layout_dir / "widget_next_prayer.xml").write_text(textwrap.dedent("""\
+          <?xml version="1.0" encoding="utf-8"?>
+          <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+              android:id="@+id/widget_root"
+              android:layout_width="match_parent"
+              android:layout_height="match_parent"
+              android:background="@android:color/transparent"
+              android:padding="2dp">
+
+              <ImageView
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"
+                  android:scaleType="fitXY"
+                  android:src="@drawable/notif_hero_bg" />
+
+              <LinearLayout
+                  android:layout_width="match_parent"
+                  android:layout_height="match_parent"
+                  android:gravity="center_vertical"
+                  android:layoutDirection="ltr"
+                  android:orientation="vertical"
+                  android:paddingLeft="18dp"
+                  android:paddingTop="12dp"
+                  android:paddingRight="18dp"
+                  android:paddingBottom="12dp">
+
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:gravity="center_vertical"
+                      android:orientation="horizontal">
+
+                      <TextView
+                          android:id="@+id/widget_city"
+                          android:layout_width="0dp"
+                          android:layout_height="wrap_content"
+                          android:layout_weight="1"
+                          android:ellipsize="end"
+                          android:gravity="left"
+                          android:includeFontPadding="false"
+                          android:singleLine="true"
+                          android:text="ميقات"
+                          android:textColor="#CCDAECE7"
+                          android:textSize="11sp" />
+
+                      <TextView
+                          android:id="@+id/widget_next_label"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:includeFontPadding="false"
+                          android:singleLine="true"
+                          android:text="الصلاة القادمة"
+                          android:textColor="#FF7FE6CC"
+                          android:textSize="12sp"
+                          android:textStyle="bold" />
+                  </LinearLayout>
+
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="2dp"
+                      android:gravity="center_vertical|right"
+                      android:orientation="horizontal">
+
+                      <TextView
+                          android:id="@+id/widget_prayer_time"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:layout_marginRight="10dp"
+                          android:includeFontPadding="false"
+                          android:singleLine="true"
+                          android:text="--:--"
+                          android:textColor="#FFEAF4F1"
+                          android:textSize="18sp" />
+
+                      <TextView
+                          android:id="@+id/widget_prayer_name"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:includeFontPadding="false"
+                          android:singleLine="true"
+                          android:text="الفجر"
+                          android:textColor="#FFFFFFFF"
+                          android:textSize="28sp"
+                          android:textStyle="bold" />
+                  </LinearLayout>
+
+                  <LinearLayout
+                      android:layout_width="match_parent"
+                      android:layout_height="wrap_content"
+                      android:layout_marginTop="5dp"
+                      android:gravity="center_vertical|right"
+                      android:orientation="horizontal">
+
+                      <Chronometer
+                          android:id="@+id/widget_chronometer"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:layout_marginRight="8dp"
+                          android:countDown="true"
+                          android:includeFontPadding="false"
+                          android:singleLine="true"
+                          android:textColor="#FFFFFFFF"
+                          android:textSize="17sp"
+                          android:textStyle="bold" />
+
+                      <TextView
+                          android:id="@+id/widget_countdown_label"
+                          android:layout_width="wrap_content"
+                          android:layout_height="wrap_content"
+                          android:includeFontPadding="false"
+                          android:singleLine="true"
+                          android:text="يتبقى على الأذان"
+                          android:textColor="#FFD0E0DC"
+                          android:textSize="11sp" />
+                  </LinearLayout>
+
+                  <ProgressBar
+                      android:id="@+id/widget_progress_bar"
+                      style="?android:attr/progressBarStyleHorizontal"
+                      android:layout_width="match_parent"
+                      android:layout_height="5dp"
+                      android:layout_marginTop="9dp"
+                      android:max="100"
+                      android:progress="0"
+                      android:progressDrawable="@drawable/notif_progress" />
+              </LinearLayout>
+          </FrameLayout>
+          """), encoding="utf-8")
 
           # Rounded frosted-glass fallback background matching the app's emerald hero card
           (drawable_dir / "notif_bg.xml").write_text(textwrap.dedent("""\
@@ -667,6 +842,7 @@ jobs:
 
               private final Handler silentHandler = new Handler(Looper.getMainLooper());
               private Runnable silentStepRunnable;
+              private Runnable fadeRunnable;
               private MediaPlayer player;
               private PowerManager.WakeLock wakeLock;
               private int activeNotifId = 1001;
@@ -746,7 +922,15 @@ jobs:
                   }
               }
 
+              private void cancelFade() {
+                  if (fadeRunnable != null) {
+                      silentHandler.removeCallbacks(fadeRunnable);
+                      fadeRunnable = null;
+                  }
+              }
+
               private void releasePlayer() {
+                  cancelFade();
                   if (player != null) {
                       try {
                           if (player.isPlaying()) player.stop();
@@ -790,7 +974,7 @@ jobs:
                       mp.setAudioAttributes(
                           new AudioAttributes.Builder()
                               .setUsage(AudioAttributes.USAGE_ALARM)
-                              .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                              .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
                               .build()
                       );
                       setPlayerAsset(mp, firstAsset);
@@ -806,11 +990,34 @@ jobs:
                           return true;
                       });
                       mp.prepare();
+                      // Start muted and fade in over 240ms to eliminate hardware DAC wake pop before Adhan
+                      mp.setVolume(0f, 0f);
                       activeDurationMs = Math.max(0, mp.getDuration());
                       activeStartMs = System.currentTimeMillis();
                       isPlaying = true;
                       player = mp;
                       mp.start();
+                      final int totalSteps = 6;
+                      final int[] step = new int[]{0};
+                      fadeRunnable = new Runnable() {
+                          @Override
+                          public void run() {
+                              if (player != mp || !isPlaying) return;
+                              step[0]++;
+                              float vol = Math.min(1f, step[0] / (float) totalSteps);
+                              try {
+                                  mp.setVolume(vol, vol);
+                              } catch (Exception ignored) {
+                                  return;
+                              }
+                              if (step[0] < totalSteps) {
+                                  silentHandler.postDelayed(this, 40L);
+                              } else {
+                                  fadeRunnable = null;
+                              }
+                          }
+                      };
+                      silentHandler.postDelayed(fadeRunnable, 40L);
                   } catch (Exception e) {
                       stopAndFinish();
                   }
@@ -986,7 +1193,8 @@ jobs:
           import android.widget.RemoteViews;
 
           public class AlarmReceiver extends BroadcastReceiver {
-              public static final String CHANNEL_ID = "miqat_prayer_alerts";
+              public static final String CHANNEL_ID = "miqat_prayer_alerts_v2";
+              private static final String LEGACY_CHANNEL_ID = "miqat_prayer_alerts";
               public static final String NEXT_CHANNEL_ID = "miqat_next_prayer";
               private static final int NEXT_NOTIF_ID = 9001;
               // Adhan: 3 vibrations of 2 seconds each separated by 0.5-second pauses
@@ -1068,6 +1276,13 @@ jobs:
 
               public static void ensureChannel(NotificationManager nm) {
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      try {
+                          // Remove legacy channel in case an older APK cached a system alert sound on it
+                          if (nm.getNotificationChannel(LEGACY_CHANNEL_ID) != null) {
+                              nm.deleteNotificationChannel(LEGACY_CHANNEL_ID);
+                          }
+                      } catch (Exception ignored) {
+                      }
                       NotificationChannel channel = nm.getNotificationChannel(CHANNEL_ID);
                       if (channel == null) {
                           channel = new NotificationChannel(
@@ -1078,6 +1293,8 @@ jobs:
                           channel.setDescription("تنبيهات مواقيت الصلاة والأذان والإقامة");
                           channel.setSound(null, null);
                           channel.enableVibration(false);
+                          channel.setVibrationPattern(null);
+                          channel.enableLights(false);
                           channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
                           nm.createNotificationChannel(channel);
                       }
@@ -1192,6 +1409,17 @@ jobs:
                       }
 
                       nm.notify(NEXT_NOTIF_ID, builder.build());
+                      MiqatWidgetProvider.updateAllWidgets(context);
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              public static void setWidgetCity(Context context, String cityLabel) {
+                  if (cityLabel == null || cityLabel.trim().isEmpty()) return;
+                  try {
+                      SharedPreferences prefs = context.getSharedPreferences(NEXT_PREFS, Context.MODE_PRIVATE);
+                      prefs.edit().putString("city", cityLabel.trim()).apply();
+                      MiqatWidgetProvider.updateAllWidgets(context);
                   } catch (Exception ignored) {
                   }
               }
@@ -1236,6 +1464,8 @@ jobs:
                       .setContentTitle(title)
                       .setContentText(body)
                       .setContentIntent(openPi)
+                      .setSound(null)
+                      .setDefaults(0)
                       .setAutoCancel(!withStopButton)
                       .setOngoing(withStopButton)
                       .setVisibility(Notification.VISIBILITY_PUBLIC)
@@ -1297,6 +1527,9 @@ jobs:
                   if (body == null) body = "";
 
                   if ("adhan".equals(kind) && nextLabel != null && !nextLabel.isEmpty() && nextTime != null && !nextTime.isEmpty()) {
+                      if (cityLabel != null && !cityLabel.trim().isEmpty()) {
+                          setWidgetCity(context, cityLabel);
+                      }
                       updateNextPrayerNotification(context, nextLabel, nextTime, nextTriggerMs);
                   }
 
@@ -2038,6 +2271,87 @@ jobs:
               @Override
               public void onReceive(Context context, Intent intent) {
                   AlarmScheduler.rescheduleSaved(context);
+                  MiqatWidgetProvider.updateAllWidgets(context);
+              }
+          }
+          """), encoding="utf-8")
+
+          (pkg_dir / "MiqatWidgetProvider.java").write_text(textwrap.dedent("""\
+          package com.miqat.prayer;
+
+          import android.app.PendingIntent;
+          import android.appwidget.AppWidgetManager;
+          import android.appwidget.AppWidgetProvider;
+          import android.content.ComponentName;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.os.Build;
+          import android.os.SystemClock;
+          import android.widget.RemoteViews;
+
+          public class MiqatWidgetProvider extends AppWidgetProvider {
+              private static final String NEXT_PREFS = "miqat_next_notif";
+
+              @Override
+              public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
+                  for (int appWidgetId : appWidgetIds) {
+                      updateSingleWidget(context, appWidgetManager, appWidgetId);
+                  }
+              }
+
+              public static void updateAllWidgets(Context context) {
+                  try {
+                      AppWidgetManager manager = AppWidgetManager.getInstance(context);
+                      if (manager == null) return;
+                      ComponentName component = new ComponentName(context, MiqatWidgetProvider.class);
+                      int[] ids = manager.getAppWidgetIds(component);
+                      if (ids == null || ids.length == 0) return;
+                      for (int id : ids) {
+                          updateSingleWidget(context, manager, id);
+                      }
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              private static void updateSingleWidget(Context context, AppWidgetManager manager, int appWidgetId) {
+                  try {
+                      SharedPreferences prefs = context.getSharedPreferences(NEXT_PREFS, Context.MODE_PRIVATE);
+                      String label = prefs.getString("label", "الفجر");
+                      String time = prefs.getString("time", "--:--");
+                      String city = prefs.getString("city", "ميقات");
+                      long targetMs = prefs.getLong("targetMs", 0L);
+                      int progressPct = Math.max(0, Math.min(100, prefs.getInt("progressPct", 0)));
+
+                      long nowMs = System.currentTimeMillis();
+                      boolean running = targetMs > nowMs;
+                      long chronoBase = running
+                          ? SystemClock.elapsedRealtime() + Math.max(0L, targetMs - nowMs)
+                          : SystemClock.elapsedRealtime();
+
+                      RemoteViews rv = new RemoteViews(context.getPackageName(), R.layout.widget_next_prayer);
+                      rv.setTextViewText(R.id.widget_city, (city != null && !city.isEmpty()) ? city : "ميقات");
+                      rv.setTextViewText(R.id.widget_prayer_name, (label != null && !label.isEmpty()) ? label : "الفجر");
+                      rv.setTextViewText(R.id.widget_prayer_time, (time != null && !time.isEmpty()) ? time : "--:--");
+                      rv.setProgressBar(R.id.widget_progress_bar, 100, progressPct, false);
+                      rv.setChronometer(R.id.widget_chronometer, chronoBase, null, running);
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                          rv.setChronometerCountDown(R.id.widget_chronometer, true);
+                      }
+
+                      Intent launchIntent = new Intent(context, MainActivity.class);
+                      launchIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                      PendingIntent pi = PendingIntent.getActivity(
+                          context,
+                          appWidgetId + 80000,
+                          launchIntent,
+                          PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+                      );
+                      rv.setOnClickPendingIntent(R.id.widget_root, pi);
+
+                      manager.updateAppWidget(appWidgetId, rv);
+                  } catch (Exception ignored) {
+                  }
               }
           }
           """), encoding="utf-8")
@@ -2123,6 +2437,11 @@ jobs:
                   @JavascriptInterface
                   public void updateNextPrayerNotification(String label, String timeHHMM, double targetEpochMs, double progressPct) {
                       AlarmReceiver.updateNextPrayerNotification(MainActivity.this, label, timeHHMM, (long) targetEpochMs, (int) Math.round(progressPct));
+                  }
+
+                  @JavascriptInterface
+                  public void setWidgetCity(String cityLabel) {
+                      AlarmReceiver.setWidgetCity(MainActivity.this, cityLabel);
                   }
 
                   @JavascriptInterface

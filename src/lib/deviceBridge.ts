@@ -41,6 +41,7 @@ interface MiqatNativeBridge {
     targetEpochMs: number,
     progressPercent?: number
   ) => void;
+  setWidgetCity?: (cityLabel: string) => void;
 }
 
 declare global {
@@ -87,6 +88,17 @@ export function updateNextPrayerNotification(
       targetEpochMs,
       Math.max(0, Math.min(100, Math.round(progressPercent)))
     );
+  } catch {
+    // ignore
+  }
+}
+
+/** Updates the location label shown on the Android home-screen prayer widget. */
+export function setNativeWidgetCity(cityLabel: string): void {
+  try {
+    if (cityLabel.trim()) {
+      window.MiqatNative?.setWidgetCity?.(cityLabel.trim());
+    }
   } catch {
     // ignore
   }

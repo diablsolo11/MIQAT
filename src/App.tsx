@@ -37,11 +37,13 @@ import {
   scheduleNativeAlarms,
   stopNativePlayback,
   updateNextPrayerNotification,
+  setNativeWidgetCity,
   vibrateAdhanPattern,
   vibrateReminderPattern,
   type NativeScheduledAlarm,
 } from './lib/deviceBridge';
 import {
+  formatDetailedLocationAr,
   getCurrentCoords,
   getGeoErrorMessageAr,
   resolveLocationFromCoords,
@@ -240,10 +242,8 @@ export default function App() {
         // ignore
       }
       if (!silentOnFailure) {
-        const label = detected.wilayaCode
-          ? `ولاية ${detected.nameAr} (${detected.wilayaCode})`
-          : detected.nameAr;
-        setLocationNotice(`تم تحديد موقعك: ${label}`);
+        const detailed = formatDetailedLocationAr(detected);
+        setLocationNotice(`تم تحديد موقعك بدقة: ${detailed}`);
       }
     } catch (err) {
       if (!silentOnFailure) {
@@ -530,6 +530,10 @@ export default function App() {
       targetEpochMs,
       notifProgressBucket
     );
+    const widgetCity = city.municipalityAr
+      ? `${city.municipalityAr}${city.wilayaAr ? ` · ${city.wilayaAr}` : ''}`
+      : city.nameAr;
+    setNativeWidgetCity(widgetCity);
   }, [
     nextPrayer.key,
     nextPrayer.timeHHMM,
@@ -538,6 +542,9 @@ export default function App() {
     todaySchedule.dateKey,
     tomorrowSchedule.dateKey,
     city.timezone,
+    city.municipalityAr,
+    city.wilayaAr,
+    city.nameAr,
   ]);
 
   const handlePreviewAudio = useCallback(

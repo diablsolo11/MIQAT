@@ -30,6 +30,9 @@ export interface CityLocation {
   lng: number;
   timezone: string;
   wilayaCode?: string;
+  wilayaAr?: string;
+  municipalityAr?: string;
+  cityDetailAr?: string;
   isAlgeria?: boolean;
 }
 

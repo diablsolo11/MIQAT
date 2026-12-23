@@ -1,12 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Bell, Clock, Square, Volume2, X } from 'lucide-react';
 import { CALCULATION_METHODS } from '../data/cities';
 import { AUDIO_PRESETS, DUA_PRESETS } from '../lib/adhanAudio';
-import {
-  hasNativeBatteryControl,
-  isIgnoringBatteryOptimizations,
-  requestIgnoreBatteryOptimizations,
-} from '../lib/deviceBridge';
 import { PRAYER_LABELS, PRAYER_ORDER } from '../lib/prayerCalc';
 import type {
   AppSettings,
@@ -60,22 +55,54 @@ export function SettingsModal({
   onTestReminder,
 }: SettingsModalProps) {
   const [section, setSection] = useState<SettingsSection>('adhan');
-  const nativeBatteryAvailable = hasNativeBatteryControl();
-  const [batteryExempt, setBatteryExempt] = useState<boolean>(() =>
-    nativeBatteryAvailable ? isIgnoringBatteryOptimizations() : true
-  );
+  const sectionIdx = SECTION_TABS.findIndex((t) => t.id === section);
+  const touchStartRef = useRef<{ x: number; y: number; active: boolean } | null>(null);
+  const [dragOffsetPx, setDragOffsetPx] = useState(0);
+  const [dragging, setDragging] = useState(false);
 
-  useEffect(() => {
-    if (!open || !nativeBatteryAvailable) return;
-    const refresh = () => setBatteryExempt(isIgnoringBatteryOptimizations());
-    refresh();
-    window.addEventListener('focus', refresh);
-    document.addEventListener('visibilitychange', refresh);
-    return () => {
-      window.removeEventListener('focus', refresh);
-      document.removeEventListener('visibilitychange', refresh);
-    };
-  }, [open, nativeBatteryAvailable]);
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    const t = e.touches[0];
+    if (!t) return;
+    touchStartRef.current = { x: t.clientX, y: t.clientY, active: false };
+    setDragging(false);
+  };
+
+  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
+    const start = touchStartRef.current;
+    const t = e.touches[0];
+    if (!start || !t) return;
+    const dx = t.clientX - start.x;
+    const dy = t.clientY - start.y;
+    if (!start.active) {
+      if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+        start.active = true;
+        setDragging(true);
+      } else if (Math.abs(dy) > 12) {
+        touchStartRef.current = null;
+        return;
+      } else {
+        return;
+      }
+    }
+    // Gentle resistance at edges
+    const atStart = sectionIdx === 0 && dx > 0;
+    const atEnd = sectionIdx === SECTION_TABS.length - 1 && dx < 0;
+    setDragOffsetPx(atStart || atEnd ? dx * 0.28 : dx);
+  };
+
+  const handleTouchEnd = () => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (start?.active) {
+      if (dragOffsetPx < -52 && sectionIdx < SECTION_TABS.length - 1) {
+        setSection(SECTION_TABS[sectionIdx + 1].id);
+      } else if (dragOffsetPx > 52 && sectionIdx > 0) {
+        setSection(SECTION_TABS[sectionIdx - 1].id);
+      }
+    }
+    setDragging(false);
+    setDragOffsetPx(0);
+  };
 
   if (!open) return null;
 
@@ -137,11 +164,26 @@ export function SettingsModal({
           </div>
         </div>
 
-        {/* Section Body */}
-        <div className="flex-1 overflow-y-auto px-5 sm:px-6 py-5 pb-safe">
-          {/* TAB 1: الأذان والمؤذن */}
-          {section === 'adhan' && (
-            <div className="space-y-6">
+        {/* Section Body — supports smooth horizontal touch-swipe between tabs */}
+        <div
+          dir="ltr"
+          className="flex-1 min-h-0 overflow-hidden touch-pan-y"
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          onTouchCancel={handleTouchEnd}
+        >
+          <div
+            className={`flex h-full w-[300%] will-change-transform ${
+              dragging ? '' : 'transition-transform duration-[340ms] ease-[cubic-bezier(0.22,1,0.36,1)]'
+            }`}
+            style={{
+              transform: `translate3d(calc(-${sectionIdx * (100 / 3)}% + ${dragOffsetPx}px), 0, 0)`,
+            }}
+          >
+            {/* TAB 1: الأذان والمؤذن */}
+            <div dir="rtl" className="w-1/3 h-full overflow-y-auto px-5 sm:px-6 py-5 pb-safe">
+              <div className="space-y-6">
               <section className="space-y-3">
                 <div>
                   <h3 className="text-sm font-semibold text-[#16221f] dark:text-[#eef2f0]">
@@ -198,12 +240,12 @@ export function SettingsModal({
                   })}
                 </div>
               </section>
+              </div>
             </div>
-          )}
 
-          {/* TAB 2: المواقيت والموقع */}
-          {section === 'times' && (
-            <div className="space-y-6">
+            {/* TAB 2: المواقيت والموقع */}
+            <div dir="rtl" className="w-1/3 h-full overflow-y-auto px-5 sm:px-6 py-5 pb-safe">
+              <div className="space-y-6">
               <section className="space-y-3">
                 <h3 className="text-sm font-semibold text-[#16221f] dark:text-[#eef2f0]">
                   الموقع الجغرافي
@@ -331,12 +373,12 @@ export function SettingsModal({
                   })}
                 </div>
               </section>
+              </div>
             </div>
-          )}
 
-          {/* TAB 3: التنبيهات والدعاء والإقامة */}
-          {section === 'alerts' && (
-            <div className="space-y-5">
+            {/* TAB 3: التنبيهات والدعاء والإقامة */}
+            <div dir="rtl" className="w-1/3 h-full overflow-y-auto px-5 sm:px-6 py-5 pb-safe">
+              <div className="space-y-5">
               {/* Pre-prayer approaching reminder */}
               <section className="space-y-3 pb-5 border-b border-[#f0eee9] dark:border-[#1d2732]">
                 <div className="flex items-center justify-between gap-4">
@@ -488,34 +530,9 @@ export function SettingsModal({
                   })}
                 </div>
               </section>
-
-              {nativeBatteryAvailable && (
-                <section className="pt-5 border-t border-[#f0eee9] dark:border-[#1d2732]">
-                  <div className="flex items-center justify-between gap-4">
-                    <div>
-                      <div className="text-sm font-medium">العمل أثناء توفير الطاقة</div>
-                      <div className="text-xs text-[#64726d] dark:text-[#91a0ac]">
-                        {batteryExempt
-                          ? 'التطبيق مستثنى من تقييد البطارية ويعمل حتى أثناء وضع توفير الطاقة'
-                          : 'اسمح للتطبيق بتجاوز توفير الطاقة لضمان الأذان والتنبيهات بدون انقطاع'}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => requestIgnoreBatteryOptimizations()}
-                      className={`px-3.5 py-1.5 rounded-xl text-xs font-medium whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                        batteryExempt
-                          ? 'bg-[#0f5c4d]/12 text-[#0f5c4d] dark:bg-[#2ea88e]/18 dark:text-[#66d9be]'
-                          : 'bg-[#0f5c4d] text-white dark:bg-[#22856f]'
-                      }`}
-                    >
-                      {batteryExempt ? 'مفعّل' : 'تفعيل'}
-                    </button>
-                  </div>
-                </section>
-              )}
+              </div>
             </div>
-          )}
+          </div>
         </div>
       </div>
     </div>
