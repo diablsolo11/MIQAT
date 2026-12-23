@@ -86,6 +86,7 @@ export const REGULAR_ADHAN_STARTS: Record<AudioPresetId, number[]> = {
   madinah: [1.4, 23.0, 41.7, 65.4, 88.7, 108.8, 125.6, 144.5, 161.5, 171.2, 182.0, 188.9],
   qatami: [0.65, 14.55, 27.95, 38.95, 48.75, 59.55, 68.45, 78.55, 89.85, 99.15, 110.75, 120.35],
   slimane: [0.75, 18.25, 33.95, 51.55, 69.45, 90.25, 107.15, 125.65, 142.55, 161.25, 179.25, 187.15],
+  qassas: [1.69, 18.79, 35.3, 56.04, 74.15, 93.71, 115.88, 136.87, 158.81, 177.07, 197.53, 212.95],
 };
 
 export const FAJR_ADHAN_STARTS: Partial<Record<AudioPresetId, number[]>> = {
@@ -117,6 +118,7 @@ export const ADHAN_DURATIONS_SEC: Record<AudioPresetId, number> = {
   madinah: 208,
   qatami: 133,
   slimane: 196,
+  qassas: 232,
 };
 
 const VOICE_SYNC_LAG_SEC = 0.45;

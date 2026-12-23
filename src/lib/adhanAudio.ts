@@ -54,10 +54,17 @@ export const AUDIO_PRESETS: AudioPreset[] = [
     subtitleAr: 'تسجيل كامل يعمل دون إنترنت',
     url: '/audio/slimane.mp3',
   },
+  {
+    id: 'qassas',
+    labelAr: 'أذان الشيخ محمد بن مروان القصاص',
+    subtitleAr: 'المسجد النبوي الشريف · تسجيل كامل يعمل دون إنترنت',
+    url: '/audio/qassas.mp3',
+  },
 ];
 
 let activeAudioEl: HTMLAudioElement | null = null;
 let activeFadeTimer: number | null = null;
+let playbackSeq = 0;
 
 function clearFadeTimer(): void {
   if (activeFadeTimer !== null) {
@@ -66,7 +73,12 @@ function clearFadeTimer(): void {
   }
 }
 
-function fadeInAudioVolume(audio: HTMLAudioElement, targetVol: number, durationMs = 200): void {
+function fadeInAudioVolume(
+  audio: HTMLAudioElement,
+  targetVol: number,
+  durationMs: number,
+  seq: number
+): void {
   clearFadeTimer();
   const safeTarget = Math.max(0.05, Math.min(1, targetVol));
   try {
@@ -78,7 +90,7 @@ function fadeInAudioVolume(audio: HTMLAudioElement, targetVol: number, durationM
   const stepMs = Math.max(16, Math.round(durationMs / steps));
   let step = 0;
   activeFadeTimer = window.setInterval(() => {
-    if (activeAudioEl !== audio) {
+    if (playbackSeq !== seq || activeAudioEl !== audio) {
       clearFadeTimer();
       return;
     }
@@ -96,25 +108,62 @@ function fadeInAudioVolume(audio: HTMLAudioElement, targetVol: number, durationM
   }, stepMs);
 }
 
-function releaseAudioElement(audio: HTMLAudioElement): void {
+/** Smoothly silence and detach an audio element without calling audio.load() (prevents HAL pop/stutter). */
+function fadeOutAndDispose(audio: HTMLAudioElement, durationMs = 50): Promise<void> {
+  return new Promise((resolve) => {
+    let startVol = 0;
+    try {
+      startVol = audio.paused ? 0 : Math.max(0, Math.min(1, audio.volume));
+    } catch {
+      startVol = 0;
+    }
+    if (startVol <= 0.01) {
+      try {
+        audio.muted = true;
+        audio.pause();
+      } catch {
+        // ignore
+      }
+      resolve();
+      return;
+    }
+    const steps = 4;
+    const stepMs = Math.max(10, Math.round(durationMs / steps));
+    let step = 0;
+    const timer = window.setInterval(() => {
+      step += 1;
+      const ratio = Math.max(0, 1 - step / steps);
+      try {
+        audio.volume = startVol * ratio * ratio;
+      } catch {
+        // ignore
+      }
+      if (step >= steps) {
+        window.clearInterval(timer);
+        try {
+          audio.volume = 0;
+          audio.muted = true;
+          audio.pause();
+        } catch {
+          // ignore
+        }
+        resolve();
+      }
+    }, stepMs);
+  });
+}
+
+function stopCurrentForSwitch(): Promise<void> {
   clearFadeTimer();
-  try {
-    audio.pause();
-    audio.currentTime = 0;
-    audio.removeAttribute('src');
-    audio.load();
-  } catch {
-    // ignore
-  }
+  const prev = activeAudioEl;
+  activeAudioEl = null;
+  if (!prev) return Promise.resolve();
+  return fadeOutAndDispose(prev, 50);
 }
 
 export function stopAdhanPlayback(): void {
-  clearFadeTimer();
-  if (activeAudioEl) {
-    const el = activeAudioEl;
-    activeAudioEl = null;
-    releaseAudioElement(el);
-  }
+  playbackSeq += 1;
+  void stopCurrentForSwitch();
 }
 
 /** Play the selected full Adhan MP3 directly (uses the Fajr recording only for Fajr when available). */
@@ -126,7 +175,9 @@ export async function playAdhanAudio(
   isFajr = false,
   onProgress?: (currentSec: number, durationSec: number) => void
 ): Promise<boolean> {
-  stopAdhanPlayback();
+  const mySeq = ++playbackSeq;
+  await stopCurrentForSwitch();
+  if (playbackSeq !== mySeq) return false;
 
   const preset = AUDIO_PRESETS.find((p) => p.id === presetId) ?? AUDIO_PRESETS[0];
   const src = isFajr && preset.fajrUrl ? preset.fajrUrl : preset.url;
@@ -140,34 +191,54 @@ export async function playAdhanAudio(
 
     let failed = false;
     const handleFailure = () => {
-      if (failed || activeAudioEl !== audio) return;
+      if (failed || playbackSeq !== mySeq || activeAudioEl !== audio) return;
       failed = true;
       activeAudioEl = null;
-      releaseAudioElement(audio);
+      void fadeOutAndDispose(audio, 25);
       onError?.();
     };
 
     if (onProgress) {
       audio.addEventListener('timeupdate', () => {
-        if (activeAudioEl === audio && Number.isFinite(audio.duration) && audio.duration > 0) {
+        if (
+          playbackSeq === mySeq &&
+          activeAudioEl === audio &&
+          Number.isFinite(audio.duration) &&
+          audio.duration > 0
+        ) {
           onProgress(audio.currentTime, audio.duration);
         }
       });
     }
 
     audio.addEventListener('error', handleFailure, { once: true });
-    audio.addEventListener('ended', () => {
-      if (activeAudioEl === audio) activeAudioEl = null;
-      releaseAudioElement(audio);
-      onEnded?.();
-    }, { once: true });
+    audio.addEventListener(
+      'ended',
+      () => {
+        if (playbackSeq !== mySeq || activeAudioEl !== audio) return;
+        activeAudioEl = null;
+        clearFadeTimer();
+        onEnded?.();
+      },
+      { once: true }
+    );
 
     await audio.play();
-    fadeInAudioVolume(audio, targetVol, 220);
+    if (playbackSeq !== mySeq || activeAudioEl !== audio) {
+      void fadeOutAndDispose(audio, 25);
+      return false;
+    }
+    fadeInAudioVolume(audio, targetVol, 220, mySeq);
     return true;
   } catch {
-    if (activeAudioEl) activeAudioEl = null;
-    onError?.();
+    if (playbackSeq === mySeq) {
+      if (activeAudioEl) {
+        const el = activeAudioEl;
+        activeAudioEl = null;
+        void fadeOutAndDispose(el, 25);
+      }
+      onError?.();
+    }
     return false;
   }
 }
@@ -233,7 +304,10 @@ export async function playReminderSignal(
   duaPresetId: DuaPresetId = 'classic',
   onProgress?: (currentSec: number, durationSec: number) => void
 ): Promise<void> {
-  stopAdhanPlayback();
+  const mySeq = ++playbackSeq;
+  await stopCurrentForSwitch();
+  if (playbackSeq !== mySeq) return;
+
   const src =
     kind === 'pre'
       ? getPrePrayerAudioPath(prayerKey)
@@ -248,29 +322,50 @@ export async function playReminderSignal(
     activeAudioEl = audio;
     if (onProgress) {
       audio.addEventListener('timeupdate', () => {
-        if (activeAudioEl === audio && Number.isFinite(audio.duration) && audio.duration > 0) {
+        if (
+          playbackSeq === mySeq &&
+          activeAudioEl === audio &&
+          Number.isFinite(audio.duration) &&
+          audio.duration > 0
+        ) {
           onProgress(audio.currentTime, audio.duration);
         }
       });
     }
-    audio.addEventListener('ended', () => {
-      if (activeAudioEl === audio) activeAudioEl = null;
-      releaseAudioElement(audio);
-      onEnded?.();
-    }, { once: true });
-    audio.addEventListener('error', () => {
-      if (activeAudioEl === audio) activeAudioEl = null;
-      releaseAudioElement(audio);
-      onEnded?.();
-    }, { once: true });
+    audio.addEventListener(
+      'ended',
+      () => {
+        if (playbackSeq !== mySeq || activeAudioEl !== audio) return;
+        activeAudioEl = null;
+        clearFadeTimer();
+        onEnded?.();
+      },
+      { once: true }
+    );
+    audio.addEventListener(
+      'error',
+      () => {
+        if (playbackSeq !== mySeq || activeAudioEl !== audio) return;
+        activeAudioEl = null;
+        void fadeOutAndDispose(audio, 25);
+        onEnded?.();
+      },
+      { once: true }
+    );
     await audio.play();
-    fadeInAudioVolume(audio, targetVol, 180);
-  } catch {
-    if (activeAudioEl) {
-      const el = activeAudioEl;
-      activeAudioEl = null;
-      releaseAudioElement(el);
+    if (playbackSeq !== mySeq || activeAudioEl !== audio) {
+      void fadeOutAndDispose(audio, 25);
+      return;
     }
-    onEnded?.();
+    fadeInAudioVolume(audio, targetVol, 180, mySeq);
+  } catch {
+    if (playbackSeq === mySeq) {
+      if (activeAudioEl) {
+        const el = activeAudioEl;
+        activeAudioEl = null;
+        void fadeOutAndDispose(el, 25);
+      }
+      onEnded?.();
+    }
   }
 }

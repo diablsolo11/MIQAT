@@ -55,15 +55,17 @@ export function CityPickerModal({ open, currentCity, onClose, onSelectCity }: Ci
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4"
+      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs p-0 sm:p-4 touch-none overscroll-none"
       role="dialog"
       aria-modal="true"
       aria-label="اختيار المدينة أو الولاية"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl bg-white dark:bg-[#131a22] text-[#16221f] dark:text-[#eef2f0] rounded-t-3xl sm:rounded-2xl border border-[#e6e4de] dark:border-[#222c37] shadow-2xl max-h-[85vh] flex flex-col overflow-hidden"
+        className="w-full max-w-xl h-[85dvh] sm:h-[82vh] max-h-[720px] bg-white dark:bg-[#131a22] text-[#16221f] dark:text-[#eef2f0] rounded-t-3xl sm:rounded-2xl border border-[#e6e4de] dark:border-[#222c37] shadow-2xl flex flex-col overflow-hidden touch-auto overscroll-contain pointer-events-auto"
         onClick={(e) => e.stopPropagation()}
+        onTouchStart={(e) => e.stopPropagation()}
+        onTouchMove={(e) => e.stopPropagation()}
       >
         {/* Drag handle on mobile */}
         <div className="sm:hidden w-10 h-1.5 bg-[#d5d2c9] dark:bg-[#313e4c] rounded-full mx-auto mt-3" />

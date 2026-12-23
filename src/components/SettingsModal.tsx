@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Bell, Clock, Square, Volume2, X } from 'lucide-react';
 import { CALCULATION_METHODS } from '../data/cities';
 import { AUDIO_PRESETS, DUA_PRESETS } from '../lib/adhanAudio';
@@ -106,19 +106,60 @@ export function SettingsModal({
     setDragOffsetPx(0);
   };
 
+  // Lock background page completely while Settings is open (prevents Android WebView scroll bleed-through)
+  useEffect(() => {
+    if (!open) return;
+    const scrollY = window.scrollY || window.pageYOffset || 0;
+    const body = document.body;
+    const html = document.documentElement;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyPosition = body.style.position;
+    const prevBodyTop = body.style.top;
+    const prevBodyLeft = body.style.left;
+    const prevBodyRight = body.style.right;
+    const prevBodyWidth = body.style.width;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevHtmlOverscroll = html.style.overscrollBehavior;
+
+    html.style.overflow = 'hidden';
+    html.style.overscrollBehavior = 'none';
+    body.style.overflow = 'hidden';
+    body.style.position = 'fixed';
+    body.style.top = `-${scrollY}px`;
+    body.style.left = '0';
+    body.style.right = '0';
+    body.style.width = '100%';
+
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      html.style.overscrollBehavior = prevHtmlOverscroll;
+      body.style.overflow = prevBodyOverflow;
+      body.style.position = prevBodyPosition;
+      body.style.top = prevBodyTop;
+      body.style.left = prevBodyLeft;
+      body.style.right = prevBodyRight;
+      body.style.width = prevBodyWidth;
+      window.scrollTo(0, scrollY);
+    };
+  }, [open]);
+
   if (!open) return null;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4"
+      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs p-0 sm:p-4 touch-none overscroll-none"
       role="dialog"
       aria-modal="true"
       aria-label="إعدادات التطبيق"
       onClick={onClose}
+      onWheel={(e) => e.stopPropagation()}
     >
       <div
-        className="w-full max-w-2xl bg-white dark:bg-[#131a22] text-[#16221f] dark:text-[#eef2f0] rounded-t-3xl sm:rounded-2xl border border-[#e6e4de] dark:border-[#222c37] shadow-2xl max-h-[88vh] flex flex-col overflow-hidden"
+        className="w-full max-w-2xl h-[86dvh] sm:h-[82vh] max-h-[760px] bg-white dark:bg-[#131a22] text-[#16221f] dark:text-[#eef2f0] rounded-t-3xl sm:rounded-2xl border border-[#e6e4de] dark:border-[#222c37] shadow-2xl flex flex-col overflow-hidden touch-auto overscroll-contain pointer-events-auto"
         onClick={(e) => e.stopPropagation()}
+        onTouchStart={(e) => e.stopPropagation()}
+        onTouchMove={(e) => e.stopPropagation()}
+        onWheel={(e) => e.stopPropagation()}
       >
         <div className="sm:hidden w-10 h-1.5 bg-[#d5d2c9] dark:bg-[#313e4c] rounded-full mx-auto mt-3" />
 
@@ -169,7 +210,7 @@ export function SettingsModal({
         {/* Section Body — supports smooth horizontal touch-swipe between tabs */}
         <div
           dir="ltr"
-          className="flex-1 min-h-0 overflow-hidden touch-pan-y"
+          className="flex-1 min-h-0 overflow-hidden overscroll-contain touch-pan-y"
           onTouchStart={handleTouchStart}
           onTouchMove={handleTouchMove}
           onTouchEnd={handleTouchEnd}
@@ -184,7 +225,7 @@ export function SettingsModal({
             }}
           >
             {/* TAB 1: الأذان والمؤذن */}
-            <div dir="rtl" className="order-3 w-1/3 h-full overflow-y-auto px-5 sm:px-6 py-5 pb-safe">
+            <div dir="rtl" className="order-3 shrink-0 basis-1/3 w-1/3 min-w-0 h-full overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] px-5 sm:px-6 py-5 pb-safe">
               <div className="space-y-6">
               <section className="space-y-3">
                 <div>
@@ -246,7 +287,7 @@ export function SettingsModal({
             </div>
 
             {/* TAB 2: المواقيت والموقع */}
-            <div dir="rtl" className="order-2 w-1/3 h-full overflow-y-auto px-5 sm:px-6 py-5 pb-safe">
+            <div dir="rtl" className="order-2 shrink-0 basis-1/3 w-1/3 min-w-0 h-full overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] px-5 sm:px-6 py-5 pb-safe">
               <div className="space-y-6">
               <section className="space-y-3">
                 <h3 className="text-sm font-semibold text-[#16221f] dark:text-[#eef2f0]">
@@ -379,7 +420,7 @@ export function SettingsModal({
             </div>
 
             {/* TAB 3: التنبيهات والدعاء والإقامة */}
-            <div dir="rtl" className="order-1 w-1/3 h-full overflow-y-auto px-5 sm:px-6 py-5 pb-safe">
+            <div dir="rtl" className="order-1 shrink-0 basis-1/3 w-1/3 min-w-0 h-full overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] px-5 sm:px-6 py-5 pb-safe">
               <div className="space-y-5">
               {/* Pre-prayer approaching reminder */}
               <section className="space-y-3 pb-5 border-b border-[#f0eee9] dark:border-[#1d2732]">

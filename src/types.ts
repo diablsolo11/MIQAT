@@ -15,7 +15,8 @@ export type AudioPresetId =
   | 'madinah'
   | 'alafasy'
   | 'qatami'
-  | 'slimane';
+  | 'slimane'
+  | 'qassas';
 
 export type DuaPresetId = 'classic' | 'afasy' | 'shaarawy';
 
