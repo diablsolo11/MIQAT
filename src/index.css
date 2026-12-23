@@ -168,6 +168,38 @@
   animation: splashGlideUp 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.48s both;
 }
 
+@keyframes kenBurnsSlow {
+  from {
+    transform: scale(1) translate3d(0, 0, 0);
+  }
+  to {
+    transform: scale(1.09) translate3d(0, -1.5%, 0);
+  }
+}
+
+.adhan-ken-burns {
+  animation: kenBurnsSlow 14s ease-in-out infinite alternate;
+}
+
+@keyframes eqBar {
+  0%, 100% {
+    transform: scaleY(0.35);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.adhan-eq-1 {
+  animation: eqBar 0.9s ease-in-out infinite;
+}
+.adhan-eq-2 {
+  animation: eqBar 0.72s ease-in-out 0.18s infinite;
+}
+.adhan-eq-3 {
+  animation: eqBar 0.84s ease-in-out 0.34s infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

@@ -5,6 +5,7 @@ import {
   Square,
   Volume2,
 } from 'lucide-react';
+import { AdhanOverlayModal, type AdhanOverlayState } from './components/AdhanOverlayModal';
 import { CityPickerModal } from './components/CityPickerModal';
 import { PrayerTimesView } from './components/PrayerTimesView';
 import { QiblaView } from './components/QiblaView';
@@ -148,6 +149,7 @@ export default function App() {
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
   const [audioNotice, setAudioNotice] = useState<string | null>(null);
   const [activeAdhanBanner, setActiveAdhanBanner] = useState<string | null>(null);
+  const [adhanOverlay, setAdhanOverlay] = useState<AdhanOverlayState | null>(null);
 
   const [locating, setLocating] = useState(false);
   const [locationNotice, setLocationNotice] = useState<string | null>(null);
@@ -438,6 +440,7 @@ export default function App() {
     stopNativePlayback();
     setIsPlayingAudio(false);
     setActiveAdhanBanner(null);
+    setAdhanOverlay(null);
     setAudioNotice(null);
   }, [clearSilentBannerTimer]);
 
@@ -468,23 +471,43 @@ export default function App() {
     (presetId?: AudioPresetId) => {
       const targetId = presetId ?? settings.audioPreset;
       const preset = AUDIO_PRESETS.find((p) => p.id === targetId) ?? AUDIO_PRESETS[0];
+      const sampleKey: PrayerKey = nextPrayer.key === 'Sunrise' ? 'Dhuhr' : nextPrayer.key;
       setAudioNotice(null);
       setIsPlayingAudio(true);
       setActiveAdhanBanner(`جاري تشغيل: ${preset.labelAr}`);
+      setAdhanOverlay({
+        prayerLabel: PRAYER_LABELS[sampleKey],
+        timeHHMM: formatTimeDisplay(nextPrayer.timeHHMM, settings.timeFormat),
+        cityLabel: city.nameAr,
+        muezzinLabel: preset.labelAr,
+        isFajr: false,
+        phase: 'adhan',
+        progress: 0,
+      });
       void playAdhanAudio(
         preset.id,
         1,
         () => {
           setIsPlayingAudio(false);
           setActiveAdhanBanner(null);
+          setAdhanOverlay(null);
         },
         () => {
           setIsPlayingAudio(false);
+          setAdhanOverlay(null);
           setAudioNotice('تعذّر تشغيل ملف الأذان. تأكد من رفع الصوت وإعادة المحاولة.');
+        },
+        false,
+        (cur, dur) => {
+          if (dur > 0) {
+            setAdhanOverlay((prev) =>
+              prev && prev.phase === 'adhan' ? { ...prev, progress: cur / dur } : prev
+            );
+          }
         }
       );
     },
-    [settings.audioPreset]
+    [settings.audioPreset, settings.timeFormat, nextPrayer.key, nextPrayer.timeHHMM, city.nameAr]
   );
 
   // Sync exact 7-day native Android alarms (fires even when screen is off, in Doze mode, or app is closed)
@@ -519,17 +542,25 @@ export default function App() {
 
         // 2. Adhan at prayer time (+ optional Dua after Adhan)
         if (adhanMs > nowMs + 5000) {
+          const activePreset =
+            AUDIO_PRESETS.find((p) => p.id === settings.audioPreset) ?? AUDIO_PRESETS[0];
+          const formattedTime = formatTimeDisplay(baseTime, settings.timeFormat);
           alarms.push({
             id: 1000 + dayIdx * 100 + pIdx * 10 + 2,
             triggerAtMs: adhanMs,
             kind: 'adhan',
             title: `حان الآن وقت صلاة ${PRAYER_LABELS[key]}`,
-            body: `${city.nameAr} · ${formatTimeDisplay(baseTime, settings.timeFormat)}`,
+            body: `${city.nameAr} · ${formattedTime}`,
             audioAsset: toAndroidAssetPath(getAdhanAudioPath(settings.audioPreset, key === 'Fajr')),
             duaAsset:
               isObligatory && settings.duaAfterAdhanEnabled
                 ? toAndroidAssetPath(getDuaAudioPath(settings.duaPreset))
                 : undefined,
+            prayerLabel: PRAYER_LABELS[key],
+            timeHHMM: formattedTime,
+            cityLabel: city.nameAr,
+            muezzinLabel: activePreset.labelAr,
+            isFajr: key === 'Fajr',
           });
         }
 
@@ -656,10 +687,21 @@ export default function App() {
         return;
       }
 
-      // Normal phone mode: 3 vibrations + full Adhan audio (+ optional Dua after Adhan)
+      // Normal phone mode: 3x2s vibrations + full Adhan audio (+ optional Dua after Adhan) + full-screen popup
+      const activePreset =
+        AUDIO_PRESETS.find((p) => p.id === settings.audioPreset) ?? AUDIO_PRESETS[0];
       clearSilentBannerTimer();
       setActiveAdhanBanner(label);
       setIsPlayingAudio(true);
+      setAdhanOverlay({
+        prayerLabel: PRAYER_LABELS[key],
+        timeHHMM: formatTimeDisplay(adjustedTodayTimings[key], settings.timeFormat),
+        cityLabel: city.nameAr,
+        muezzinLabel: activePreset.labelAr,
+        isFajr: key === 'Fajr',
+        phase: 'adhan',
+        progress: 0,
+      });
 
       void playAdhanAudio(
         settings.audioPreset,
@@ -668,12 +710,16 @@ export default function App() {
           if (settings.duaAfterAdhanEnabled) {
             const dua = DUA_PRESETS.find((d) => d.id === settings.duaPreset) ?? DUA_PRESETS[0];
             setActiveAdhanBanner(`دعاء بعد الأذان · ${dua.labelAr}`);
+            setAdhanOverlay((prev) =>
+              prev ? { ...prev, phase: 'dua', progress: 1, muezzinLabel: dua.labelAr } : prev
+            );
             void playReminderSignal(
               'dua',
               1,
               () => {
                 setIsPlayingAudio(false);
                 setActiveAdhanBanner(null);
+                setAdhanOverlay(null);
               },
               'Fajr',
               settings.duaPreset
@@ -681,13 +727,22 @@ export default function App() {
           } else {
             setIsPlayingAudio(false);
             setActiveAdhanBanner(null);
+            setAdhanOverlay(null);
           }
         },
         () => {
           setIsPlayingAudio(false);
+          setAdhanOverlay(null);
           setAudioNotice('اضغط على أي أذان في الإعدادات للسماح بتشغيل الصوت.');
         },
-        key === 'Fajr'
+        key === 'Fajr',
+        (cur, dur) => {
+          if (dur > 0) {
+            setAdhanOverlay((prev) =>
+              prev && prev.phase === 'adhan' ? { ...prev, progress: cur / dur } : prev
+            );
+          }
+        }
       );
     });
 
@@ -738,6 +793,8 @@ export default function App() {
     settings.duaPreset,
     settings.iqamahEnabled,
     settings.iqamahDelays,
+    settings.timeFormat,
+    city.nameAr,
     clearSilentBannerTimer,
     showTransientBanner,
     triggerAdhanVibration,
@@ -989,6 +1046,8 @@ export default function App() {
         onStopAudio={handleStopAudio}
         onTestReminder={handleTestReminder}
       />
+
+      <AdhanOverlayModal state={adhanOverlay} onStop={handleStopAudio} />
 
       {showSplash && <SplashScreen onDone={handleSplashDone} />}
     </div>

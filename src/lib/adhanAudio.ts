@@ -83,7 +83,8 @@ export async function playAdhanAudio(
   volume: number,
   onEnded?: () => void,
   onError?: () => void,
-  isFajr = false
+  isFajr = false,
+  onProgress?: (currentSec: number, durationSec: number) => void
 ): Promise<boolean> {
   stopAdhanPlayback();
 
@@ -104,6 +105,14 @@ export async function playAdhanAudio(
       releaseAudioElement(audio);
       onError?.();
     };
+
+    if (onProgress) {
+      audio.addEventListener('timeupdate', () => {
+        if (activeAudioEl === audio && Number.isFinite(audio.duration) && audio.duration > 0) {
+          onProgress(audio.currentTime, audio.duration);
+        }
+      });
+    }
 
     audio.addEventListener('error', handleFailure, { once: true });
     audio.addEventListener('ended', () => {

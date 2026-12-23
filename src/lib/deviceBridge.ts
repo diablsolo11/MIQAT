@@ -14,6 +14,12 @@ export interface NativeScheduledAlarm {
   nextLabel?: string;
   nextTime?: string;
   nextTriggerMs?: number;
+  /** Optional metadata for the native full-screen Adhan popup Activity. */
+  prayerLabel?: string;
+  timeHHMM?: string;
+  cityLabel?: string;
+  muezzinLabel?: string;
+  isFajr?: boolean;
 }
 
 interface MiqatNativeBridge {
@@ -34,11 +40,11 @@ declare global {
   }
 }
 
-/** Adhan vibration: 3 consecutive pulses, EACH lasting 4 full seconds (13.2s total). */
-const ADHAN_VIBRATION_PATTERN = [4000, 600, 4000, 600, 4000];
+/** Adhan vibration: 3 consecutive pulses, EACH lasting 2 seconds (2000ms). */
+const ADHAN_VIBRATION_PATTERN = [2000, 500, 2000, 500, 2000];
 
-/** Pre-prayer & Iqamah vibration: 1 single continuous 3-second pulse. */
-const REMINDER_VIBRATION_PATTERN = [3000];
+/** Pre-prayer & Iqamah vibration: 1 single continuous 2-second pulse. */
+const REMINDER_VIBRATION_PATTERN = [2000];
 
 /** True when running inside the Capacitor Android APK with native AlarmManager support. */
 export function hasNativeAlarmScheduler(): boolean {
