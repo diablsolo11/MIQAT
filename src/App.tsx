@@ -1119,7 +1119,7 @@ export default function App() {
     <div className="min-h-[100dvh] flex flex-col bg-[#f6f6f2] dark:bg-[#0b1116] text-[#16221f] dark:text-[#eef2f0] transition-colors">
       {/* Top Bar Contract: 3 zones — wordmark, single-line nav links, 1 primary action */}
       <header className="sticky top-0 z-30 pt-safe bg-[#f6f6f2]/90 dark:bg-[#0b1116]/90 backdrop-blur-md border-b border-[#e8e6df] dark:border-[#1c252f]">
-        <div className="max-w-6xl mx-auto h-14 sm:h-16 px-4 sm:px-6 flex items-center justify-between gap-8">
+        <div className="max-w-6xl mx-auto h-14 sm:h-16 px-3 sm:px-6 flex items-center justify-between gap-4 sm:gap-8">
           {/* Zone 1: Single text wordmark */}
           <button
             type="button"
@@ -1198,7 +1198,7 @@ export default function App() {
       )}
 
       {/* Main Content */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-5 sm:pt-8 pb-nav-safe lg:pb-12">
+      <main className="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-6 pt-4 sm:pt-8 pb-nav-safe lg:pb-12">
         {activeTab === 'times' && (
           <PrayerTimesView
             city={city}

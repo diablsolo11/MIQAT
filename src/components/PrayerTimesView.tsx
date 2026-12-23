@@ -83,9 +83,9 @@ export function PrayerTimesView({
   const heroImg = isNight ? NIGHT_HERO_IMAGE : DAY_HERO_IMAGE;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6 sm:space-y-8">
       {/* Sanctuary Hero Banner */}
-      <section className="relative rounded-3xl overflow-hidden bg-[#10201d] min-h-[340px] sm:min-h-[380px] flex flex-col justify-between p-6 sm:p-10 text-white">
+      <section className="relative rounded-3xl overflow-hidden bg-[#10201d] min-h-[300px] sm:min-h-[380px] flex flex-col justify-between p-4 sm:p-8 lg:p-10 text-white">
         <img
           src={heroImg}
           alt={isNight ? 'مئذنة مسجد عند الغسق' : 'فناء مسجد مغاربي عند الفجر'}
@@ -162,24 +162,24 @@ export function PrayerTimesView({
         </div>
 
         {/* Center/Bottom dominant focal anchor: Next prayer countdown */}
-        <div className="relative z-10 mt-10 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6">
+        <div className="relative z-10 mt-6 sm:mt-10 flex flex-col lg:flex-row lg:items-end lg:justify-between gap-5 sm:gap-6">
           <div className="space-y-2">
-            <p className="text-sm text-[#a8e0d2] font-medium">
+            <p className="text-xs sm:text-sm text-[#a8e0d2] font-medium">
               {nextPrayer.isTomorrow ? 'الصلاة القادمة غداً' : 'الصلاة القادمة'}
             </p>
-            <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-              <h1 className="font-display text-5xl sm:text-6xl font-bold leading-none tracking-tight text-white">
+            <div className="flex flex-wrap items-baseline gap-x-4 sm:gap-x-5 gap-y-1">
+              <h1 className="font-display text-[clamp(2.35rem,11vw,3.75rem)] font-bold leading-none tracking-tight text-white">
                 {PRAYER_LABELS[nextPrayer.key]}
               </h1>
-              <span className="text-2xl sm:text-3xl font-medium text-white/90 tabular-nums">
+              <span className="text-[clamp(1.3rem,5.8vw,1.875rem)] font-medium text-white/90 tabular-nums">
                 {formatTimeDisplay(nextPrayer.timeHHMM, settings.timeFormat)}
               </span>
             </div>
 
-            <div className="pt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-white/90">
-              <span className="text-sm text-white/80">يتبقى على الأذان</span>
+            <div className="pt-1.5 sm:pt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-white/90">
+              <span className="text-xs sm:text-sm text-white/80">يتبقى على الأذان</span>
               <span
-                className="text-2xl sm:text-3xl font-semibold tabular-nums tracking-wide text-white"
+                className="text-[clamp(1.3rem,6vw,1.875rem)] font-semibold tabular-nums tracking-wide text-white"
                 dir="ltr"
               >
                 {formatCountdown(nextPrayer.remainingSeconds)}
@@ -238,10 +238,10 @@ export function PrayerTimesView({
       </section>
 
       {/* Main 2-column balanced desktop layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-8 items-start">
         {/* Daily Schedule (Primary Column) */}
         <section className="lg:col-span-7 bg-white dark:bg-[#131a22] rounded-2xl border border-[#e6e4de] dark:border-[#202a34] overflow-hidden">
-          <div className="px-6 py-5 border-b border-[#efede8] dark:border-[#1e2731] flex flex-wrap items-center justify-between gap-2">
+          <div className="px-4 sm:px-6 py-4 sm:py-5 border-b border-[#efede8] dark:border-[#1e2731] flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-lg font-semibold text-[#16221f] dark:text-[#eef2f0]">
                 مواقيت اليوم
@@ -272,7 +272,7 @@ export function PrayerTimesView({
               return (
                 <div
                   key={key}
-                  className={`px-6 py-4 min-h-[68px] flex items-center justify-between gap-4 transition-colors ${
+                  className={`px-4 sm:px-6 py-3.5 sm:py-4 min-h-[64px] sm:min-h-[68px] flex items-center justify-between gap-2.5 sm:gap-4 transition-colors ${
                     isNext
                       ? 'bg-[#0f5c4d]/7 dark:bg-[#2ea88e]/10'
                       : isPassed
@@ -317,9 +317,9 @@ export function PrayerTimesView({
                     </p>
                   </div>
 
-                  <div className="flex items-center gap-4 shrink-0">
+                  <div className="flex items-center gap-2.5 sm:gap-4 shrink-0">
                     <span
-                      className={`text-xl font-semibold tabular-nums ${
+                      className={`text-lg sm:text-xl font-semibold tabular-nums ${
                         isNext
                           ? 'text-[#0f5c4d] dark:text-[#5ad4b8]'
                           : 'text-[#16221f] dark:text-[#eef2f0]'
@@ -355,7 +355,7 @@ export function PrayerTimesView({
 
         {/* Weekly Schedule (Secondary Column) */}
         <section className="lg:col-span-5 bg-white dark:bg-[#131a22] rounded-2xl border border-[#e6e4de] dark:border-[#202a34] overflow-hidden">
-          <div className="px-6 py-5 border-b border-[#efede8] dark:border-[#1e2731]">
+          <div className="px-4 sm:px-6 py-4 sm:py-5 border-b border-[#efede8] dark:border-[#1e2731]">
             <h2 className="text-lg font-semibold text-[#16221f] dark:text-[#eef2f0]">
               مواقيت الأسبوع
             </h2>
@@ -364,19 +364,27 @@ export function PrayerTimesView({
             </p>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-right border-collapse">
+          <div className="w-full overflow-hidden">
+            <table className="w-full table-fixed text-right border-collapse">
+              <colgroup>
+                <col className="w-[21%]" />
+                <col className="w-[15.8%]" />
+                <col className="w-[15.8%]" />
+                <col className="w-[15.8%]" />
+                <col className="w-[15.8%]" />
+                <col className="w-[15.8%]" />
+              </colgroup>
               <thead>
-                <tr className="border-b border-[#efede8] dark:border-[#1e2731] text-xs font-medium text-[#64726d] dark:text-[#8c9ca8]">
-                  <th className="py-3 pr-4 pl-1.5 font-medium whitespace-nowrap">اليوم</th>
-                  <th className="py-3 px-1.5 font-medium text-center whitespace-nowrap">الفجر</th>
-                  <th className="py-3 px-1.5 font-medium text-center whitespace-nowrap">الظهر</th>
-                  <th className="py-3 px-1.5 font-medium text-center whitespace-nowrap">العصر</th>
-                  <th className="py-3 px-1.5 font-medium text-center whitespace-nowrap">المغرب</th>
-                  <th className="py-3 pl-4 pr-1.5 font-medium text-center whitespace-nowrap">العشاء</th>
+                <tr className="border-b border-[#efede8] dark:border-[#1e2731] text-[clamp(10px,2.9vw,12px)] font-medium text-[#64726d] dark:text-[#8c9ca8]">
+                  <th className="py-2.5 sm:py-3 pr-2.5 pl-0.5 sm:pr-4 sm:pl-1.5 font-medium truncate">اليوم</th>
+                  <th className="py-2.5 sm:py-3 px-0.5 sm:px-1.5 font-medium text-center truncate">الفجر</th>
+                  <th className="py-2.5 sm:py-3 px-0.5 sm:px-1.5 font-medium text-center truncate">الظهر</th>
+                  <th className="py-2.5 sm:py-3 px-0.5 sm:px-1.5 font-medium text-center truncate">العصر</th>
+                  <th className="py-2.5 sm:py-3 px-0.5 sm:px-1.5 font-medium text-center truncate">المغرب</th>
+                  <th className="py-2.5 sm:py-3 pl-2.5 pr-0.5 sm:pl-4 sm:pr-1.5 font-medium text-center truncate">العشاء</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#f2f0eb] dark:divide-[#1c2630] text-[11px] sm:text-xs">
+              <tbody className="divide-y divide-[#f2f0eb] dark:divide-[#1c2630] text-[clamp(10px,2.85vw,12px)]">
                 {weeklySchedules.map((day, index) => {
                   const isToday = index === 0;
                   const shortDay = day.gregorianLabel.split('،')[0] || day.dateKey;
@@ -391,27 +399,27 @@ export function PrayerTimesView({
                           : 'hover:bg-[#faf9f6] dark:hover:bg-[#172029]'
                       }
                     >
-                      <td className="py-3.5 pr-4 pl-1.5 whitespace-nowrap">
-                        <div className="text-[#16221f] dark:text-[#eef2f0]">
+                      <td className="py-2.5 sm:py-3.5 pr-2.5 pl-0.5 sm:pr-4 sm:pl-1.5 overflow-hidden">
+                        <div className="text-[#16221f] dark:text-[#eef2f0] truncate">
                           {isToday ? 'اليوم' : shortDay}
                         </div>
-                        <div className="text-[10px] sm:text-[11px] text-[#6d7a75] dark:text-[#8a99a5] tabular-nums">
+                        <div className="text-[clamp(9px,2.35vw,11px)] text-[#6d7a75] dark:text-[#8a99a5] tabular-nums whitespace-nowrap">
                           {shortDate}
                         </div>
                       </td>
-                      <td className="py-3.5 px-1.5 text-center tabular-nums text-[#2c3b36] dark:text-[#d5e0dc]">
+                      <td className="py-2.5 sm:py-3.5 px-0.5 sm:px-1 text-center tabular-nums whitespace-nowrap text-[#2c3b36] dark:text-[#d5e0dc]">
                         {applyMinuteOffset(day.timings.Fajr, settings.offsets.Fajr || 0)}
                       </td>
-                      <td className="py-3.5 px-1.5 text-center tabular-nums text-[#2c3b36] dark:text-[#d5e0dc]">
+                      <td className="py-2.5 sm:py-3.5 px-0.5 sm:px-1 text-center tabular-nums whitespace-nowrap text-[#2c3b36] dark:text-[#d5e0dc]">
                         {applyMinuteOffset(day.timings.Dhuhr, settings.offsets.Dhuhr || 0)}
                       </td>
-                      <td className="py-3.5 px-1.5 text-center tabular-nums text-[#2c3b36] dark:text-[#d5e0dc]">
+                      <td className="py-2.5 sm:py-3.5 px-0.5 sm:px-1 text-center tabular-nums whitespace-nowrap text-[#2c3b36] dark:text-[#d5e0dc]">
                         {applyMinuteOffset(day.timings.Asr, settings.offsets.Asr || 0)}
                       </td>
-                      <td className="py-3.5 px-1.5 text-center tabular-nums text-[#2c3b36] dark:text-[#d5e0dc]">
+                      <td className="py-2.5 sm:py-3.5 px-0.5 sm:px-1 text-center tabular-nums whitespace-nowrap text-[#2c3b36] dark:text-[#d5e0dc]">
                         {applyMinuteOffset(day.timings.Maghrib, settings.offsets.Maghrib || 0)}
                       </td>
-                      <td className="py-3.5 pl-4 pr-1.5 text-center tabular-nums text-[#2c3b36] dark:text-[#d5e0dc]">
+                      <td className="py-2.5 sm:py-3.5 pl-2.5 pr-0.5 sm:pl-4 sm:pr-1 text-center tabular-nums whitespace-nowrap text-[#2c3b36] dark:text-[#d5e0dc]">
                         {applyMinuteOffset(day.timings.Isha, settings.offsets.Isha || 0)}
                       </td>
                     </tr>

@@ -3061,6 +3061,14 @@ jobs:
                       return WindowInsetsCompat.CONSUMED;
                   });
                   if (getBridge() != null && getBridge().getWebView() != null) {
+                      try {
+                          android.webkit.WebSettings ws = getBridge().getWebView().getSettings();
+                          ws.setTextZoom(100);
+                          ws.setSupportZoom(false);
+                          ws.setBuiltInZoomControls(false);
+                          ws.setDisplayZoomControls(false);
+                      } catch (Exception ignored) {
+                      }
                       getBridge().getWebView().addJavascriptInterface(new MiqatNativeInterface(), "MiqatNative");
                   }
               }

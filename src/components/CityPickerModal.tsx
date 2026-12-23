@@ -70,7 +70,7 @@ export function CityPickerModal({ open, currentCity, onClose, onSelectCity }: Ci
         {/* Drag handle on mobile */}
         <div className="sm:hidden w-10 h-1.5 bg-[#d5d2c9] dark:bg-[#313e4c] rounded-full mx-auto mt-3" />
 
-        <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-[#eceae4] dark:border-[#202a34]">
+        <div className="flex items-center justify-between px-4 sm:px-6 pt-4 sm:pt-5 pb-3 sm:pb-4 border-b border-[#eceae4] dark:border-[#202a34]">
           <div>
             <h2 className="text-lg font-semibold">اختيار المدينة أو الولاية</h2>
             <p className="text-xs text-[#5d6b66] dark:text-[#96a4af] mt-0.5">
@@ -87,7 +87,7 @@ export function CityPickerModal({ open, currentCity, onClose, onSelectCity }: Ci
           </button>
         </div>
 
-        <div className="px-6 pt-4 pb-3 space-y-3">
+        <div className="px-4 sm:px-6 pt-3.5 sm:pt-4 pb-3 space-y-3">
           <div className="flex flex-col sm:flex-row gap-2.5">
             <div className="relative flex-1">
               <Search className="w-4 h-4 text-[#6d7a75] dark:text-[#8694a0] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />

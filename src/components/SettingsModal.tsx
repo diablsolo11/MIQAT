@@ -178,11 +178,11 @@ export function SettingsModal({
 
         {/* Grouped Section Switcher */}
         <div
-          className="px-5 sm:px-6 py-3 border-b border-[#eceae4] dark:border-[#202a34] bg-[#fafaf7] dark:bg-[#10161d]"
+          className="px-3.5 sm:px-6 py-2.5 sm:py-3 border-b border-[#eceae4] dark:border-[#202a34] bg-[#fafaf7] dark:bg-[#10161d]"
           role="tablist"
           aria-label="أقسام الإعدادات"
         >
-          <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#f0eee8] dark:bg-[#0b1015] rounded-xl">
+          <div className="grid grid-cols-3 gap-1 sm:gap-1.5 p-1 bg-[#f0eee8] dark:bg-[#0b1015] rounded-xl">
             {SECTION_TABS.map((tab) => {
               const Icon = tab.icon;
               const active = section === tab.id;
@@ -193,14 +193,14 @@ export function SettingsModal({
                   role="tab"
                   aria-selected={active}
                   onClick={() => setSection(tab.id)}
-                  className={`min-h-[40px] flex items-center justify-center gap-1.5 px-2 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                  className={`min-h-[40px] flex items-center justify-center gap-1 sm:gap-1.5 px-1 sm:px-2 rounded-lg text-[clamp(11px,3vw,14px)] font-medium whitespace-nowrap truncate transition-colors cursor-pointer ${
                     active
                       ? 'bg-white dark:bg-[#1b2530] text-[#0f5c4d] dark:text-[#5ad4b8] shadow-xs'
                       : 'text-[#61706b] dark:text-[#8fa0ac] hover:text-[#16221f] dark:hover:text-white'
                   }`}
                 >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span>{tab.label}</span>
+                  <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+                  <span className="truncate">{tab.label}</span>
                 </button>
               );
             })}
@@ -225,7 +225,7 @@ export function SettingsModal({
             }}
           >
             {/* TAB 1: الأذان والمؤذن */}
-            <div dir="rtl" className="order-3 shrink-0 basis-1/3 w-1/3 min-w-0 h-full overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] px-5 sm:px-6 py-5 pb-safe">
+            <div dir="rtl" className="order-3 shrink-0 basis-1/3 w-1/3 min-w-0 h-full overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] px-4 sm:px-6 py-4 sm:py-5 pb-safe">
               <div className="space-y-6">
               <section className="space-y-3">
                 <div>
@@ -287,7 +287,7 @@ export function SettingsModal({
             </div>
 
             {/* TAB 2: المواقيت والموقع */}
-            <div dir="rtl" className="order-2 shrink-0 basis-1/3 w-1/3 min-w-0 h-full overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] px-5 sm:px-6 py-5 pb-safe">
+            <div dir="rtl" className="order-2 shrink-0 basis-1/3 w-1/3 min-w-0 h-full overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] px-4 sm:px-6 py-4 sm:py-5 pb-safe">
               <div className="space-y-6">
               <section className="space-y-3">
                 <h3 className="text-sm font-semibold text-[#16221f] dark:text-[#eef2f0]">
@@ -420,7 +420,7 @@ export function SettingsModal({
             </div>
 
             {/* TAB 3: التنبيهات والدعاء والإقامة */}
-            <div dir="rtl" className="order-1 shrink-0 basis-1/3 w-1/3 min-w-0 h-full overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] px-5 sm:px-6 py-5 pb-safe">
+            <div dir="rtl" className="order-1 shrink-0 basis-1/3 w-1/3 min-w-0 h-full overflow-y-auto overscroll-contain touch-pan-y [-webkit-overflow-scrolling:touch] px-4 sm:px-6 py-4 sm:py-5 pb-safe">
               <div className="space-y-5">
               {/* Pre-prayer approaching reminder */}
               <section className="space-y-3 pb-5 border-b border-[#f0eee9] dark:border-[#1d2732]">

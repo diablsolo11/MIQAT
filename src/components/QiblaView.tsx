@@ -220,12 +220,12 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
   }, [sensorActive]);
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-8 items-stretch">
       {/* Main Compass Card */}
-      <section className="lg:col-span-7 bg-white dark:bg-[#131a22] rounded-3xl border border-[#e6e4de] dark:border-[#202a34] p-6 sm:p-10 flex flex-col items-center justify-between gap-8">
-        <div className="w-full flex items-center justify-between gap-4">
+      <section className="lg:col-span-7 bg-white dark:bg-[#131a22] rounded-3xl border border-[#e6e4de] dark:border-[#202a34] p-4 sm:p-8 lg:p-10 flex flex-col items-center justify-between gap-5 sm:gap-8">
+        <div className="w-full flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 className="font-display text-3xl sm:text-4xl font-bold text-[#16221f] dark:text-[#eef2f0]">
+            <h1 className="font-display text-2xl sm:text-4xl font-bold text-[#16221f] dark:text-[#eef2f0]">
               اتجاه القبلة
             </h1>
             <p className="text-xs sm:text-sm text-[#64726d] dark:text-[#91a0ac] mt-1">
@@ -235,7 +235,7 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
           <button
             type="button"
             onClick={onOpenCityPicker}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#f3f2ed] hover:bg-[#e8e6df] dark:bg-[#1c2630] dark:hover:bg-[#25323f] text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-xl bg-[#f3f2ed] hover:bg-[#e8e6df] dark:bg-[#1c2630] dark:hover:bg-[#25323f] text-xs font-medium whitespace-nowrap transition-colors cursor-pointer"
           >
             <MapPin className="w-3.5 h-3.5" />
             <span>{city.nameAr}</span>
@@ -243,7 +243,7 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
         </div>
 
         {/* Crisp SVG Compass Dial */}
-        <div className="relative w-full max-w-[340px] aspect-square flex items-center justify-center">
+        <div className="relative w-full max-w-[min(340px,80vw)] aspect-square flex items-center justify-center">
           {/* Top fixed reference triangle */}
           <div
             className={`absolute -top-2 left-1/2 -translate-x-1/2 w-0 h-0 border-l-[8px] border-r-[8px] border-t-[12px] border-l-transparent border-r-transparent transition-colors ${
@@ -438,8 +438,8 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
       </section>
 
       {/* Atmospheric Information Side Card */}
-      <aside className="lg:col-span-5 flex flex-col gap-6">
-        <div className="relative rounded-3xl overflow-hidden min-h-[240px] flex flex-col justify-end p-7 text-white bg-[#101c22]">
+      <aside className="lg:col-span-5 flex flex-col gap-5 sm:gap-6">
+        <div className="relative rounded-3xl overflow-hidden min-h-[210px] sm:min-h-[240px] flex flex-col justify-end p-5 sm:p-7 text-white bg-[#101c22]">
           <img
             src={DUSK_BG}
             alt="أفق الغسق باتجاه المئذنة"
@@ -452,8 +452,8 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
           />
           <div className="relative z-10 space-y-1">
             <p className="text-xs text-[#a5ded0]">المسافة إلى الكعبة المشرفة</p>
-            <p className="text-4xl font-semibold tabular-nums">
-              {distanceKm.toLocaleString('en-US')} <span className="text-lg font-normal">كم</span>
+            <p className="text-[clamp(1.85rem,8vw,2.25rem)] font-semibold tabular-nums">
+              {distanceKm.toLocaleString('en-US')} <span className="text-base sm:text-lg font-normal">كم</span>
             </p>
             <p className="text-xs text-white/80 pt-1">
               من {city.nameAr} ({city.lat.toFixed(2)}°، {city.lng.toFixed(2)}°)
@@ -461,7 +461,7 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
           </div>
         </div>
 
-        <div className="bg-white dark:bg-[#131a22] rounded-2xl border border-[#e6e4de] dark:border-[#202a34] p-6 space-y-4">
+        <div className="bg-white dark:bg-[#131a22] rounded-2xl border border-[#e6e4de] dark:border-[#202a34] p-4 sm:p-6 space-y-4">
           <h2 className="text-base font-semibold text-[#16221f] dark:text-[#eef2f0]">
             تفاصيل الاتجاه
           </h2>
