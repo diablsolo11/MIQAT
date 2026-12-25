@@ -32,7 +32,7 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 2
           persist-credentials: true
@@ -299,7 +299,7 @@ jobs:
           EOF
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 22
 
@@ -332,14 +332,14 @@ jobs:
           EOF
 
       - name: Upload Web OTA bundle artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: miqat-dist-web
           path: dist-web.zip
 
       - name: Setup Java 21
         if: steps.detect_update_type.outputs.update_type == 'apk'
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 21
@@ -5462,14 +5462,14 @@ jobs:
 
       - name: Upload APK artifact
         if: steps.detect_update_type.outputs.update_type == 'apk'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: miqat-apk
           path: apk-output/*.apk
 
       - name: Publish GitHub Release (Full APK + Web Bundle)
         if: steps.detect_update_type.outputs.update_type == 'apk'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
@@ -5484,7 +5484,7 @@ jobs:
 
       - name: Publish GitHub Release (OTA Web Bundle Only)
         if: steps.detect_update_type.outputs.update_type == 'ota'
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
