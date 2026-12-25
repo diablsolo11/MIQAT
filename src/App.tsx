@@ -32,10 +32,13 @@ import {
   IQAMAH_PRESETS,
   getAdhanAudioPath,
   getDuaAudioPath,
+  getFajrAlarmAudioPath,
+  getFajrAlarmLabelAr,
   getIqamahAudioPath,
   getIqamahLabelAr,
   getPrePrayerAudioPath,
   playAdhanAudio,
+  playFajrAlarmAudio,
   playReminderSignal,
   stopAdhanPlayback,
 } from './lib/adhanAudio';
@@ -48,6 +51,7 @@ import {
   isDndAccessGranted,
   isIgnoringBatteryOptimizations,
   openNativeInstallPermissionSettings,
+  previewNativeFajrAlarm,
   requestDndPermission,
   requestIgnoreBatteryOptimizations,
   requestNotificationPermission,
@@ -89,6 +93,7 @@ import type {
   AudioPresetId,
   CityLocation,
   DuaPresetId,
+  FajrAlarmSoundId,
   IqamahPresetId,
   ObligatoryPrayerKey,
   PrayerKey,
@@ -112,6 +117,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   prePrayerMinutes: 15,
   fajrAlarmEnabled: false,
   fajrAlarmMinutesBefore: 45,
+  fajrAlarmSound: 'system_alarm',
   fajrFirstAdhanEnabled: false,
   fajrFirstAdhanMinutesBefore: DEFAULT_FIRST_ADHAN.fajrFirst,
   jumuahFirstAdhanEnabled: false,
@@ -183,6 +189,7 @@ export default function App() {
       ...DEFAULT_SETTINGS,
       ...saved,
       audioPreset: normalizedPreset,
+      fajrAlarmSound: saved.fajrAlarmSound ?? DEFAULT_SETTINGS.fajrAlarmSound,
       timeFormat: '24h',
       prePrayerEnabled: true,
       duaAfterAdhanEnabled: true,
@@ -227,10 +234,26 @@ export default function App() {
     window.addEventListener('miqat:update-state', onUpdateEvent);
     window.addEventListener('focus', syncFromBridge);
     document.addEventListener('visibilitychange', onVisible);
+
+    const onAlarmRingtonePicked = (ev: Event) => {
+      const custom = ev as CustomEvent<{ uri?: string; title?: string } | null>;
+      const uri = typeof custom.detail?.uri === 'string' ? custom.detail.uri.trim() : '';
+      const title = typeof custom.detail?.title === 'string' ? custom.detail.title.trim() : '';
+      if (!uri) return;
+      setSettings((prev) => ({
+        ...prev,
+        fajrAlarmSound: 'system_alarm',
+        fajrAlarmCustomUri: uri,
+        fajrAlarmCustomTitle: title || 'نغمة الهاتف',
+      }));
+    };
+    window.addEventListener('miqat:alarm-ringtone-picked', onAlarmRingtonePicked);
+
     return () => {
       window.removeEventListener('miqat:update-state', onUpdateEvent);
       window.removeEventListener('focus', syncFromBridge);
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('miqat:alarm-ringtone-picked', onAlarmRingtonePicked);
     };
   }, []);
 
@@ -817,9 +840,8 @@ export default function App() {
       const activePreset =
         AUDIO_PRESETS.find((p) => p.id === settings.audioPreset) ?? AUDIO_PRESETS[0];
 
-      // 4. Optional Fajr Wake-up Alarm
+      // 4. Optional Fajr Wake-up Alarm (Phone Alarm Stream + Non-Adhan Sound)
       if (
-        settings.alerts.Fajr !== 'silent' &&
         settings.fajrAlarmEnabled &&
         settings.fajrAlarmMinutesBefore > 0
       ) {
@@ -830,17 +852,23 @@ export default function App() {
           settings.fajrAlarmMinutesBefore * 60000;
         if (fajrAlarmMs > nowMs + 5000) {
           const formattedAlarm = formatTimeDisplay(fajrAlarmTime, settings.timeFormat);
+          const alarmSoundId = settings.fajrAlarmSound ?? 'system_alarm';
+          const alarmAudioSpec =
+            alarmSoundId === 'system_alarm'
+              ? settings.fajrAlarmCustomUri?.trim() || 'system://alarm'
+              : toAndroidAssetPath(getFajrAlarmAudioPath(alarmSoundId));
+          const alarmLabel = getFajrAlarmLabelAr(alarmSoundId, settings.fajrAlarmCustomTitle);
           alarms.push({
             id: 1000 + dayIdx * 100 + 71,
             triggerAtMs: fajrAlarmMs,
-            kind: 'adhan',
+            kind: 'fajr_alarm',
             title: 'منبه الاستيقاظ لصلاة الفجر',
             body: `${city.nameAr} · قبل الفجر بـ ${settings.fajrAlarmMinutesBefore} دقيقة (${formattedAlarm})`,
-            audioAsset: toAndroidAssetPath(getAdhanAudioPath(settings.audioPreset, true)),
+            audioAsset: alarmAudioSpec,
             prayerLabel: 'منبه الفجر',
             timeHHMM: formattedAlarm,
             cityLabel: city.nameAr,
-            muezzinLabel: `منبه الفجر · ${activePreset.labelAr}`,
+            muezzinLabel: alarmLabel,
             isFajr: true,
           });
         }
@@ -942,6 +970,9 @@ export default function App() {
     settings.prePrayerMinutes,
     settings.fajrAlarmEnabled,
     settings.fajrAlarmMinutesBefore,
+    settings.fajrAlarmSound,
+    settings.fajrAlarmCustomUri,
+    settings.fajrAlarmCustomTitle,
     settings.fajrFirstAdhanEnabled,
     settings.fajrFirstAdhanMinutesBefore,
     settings.jumuahFirstAdhanEnabled,
@@ -1292,18 +1323,53 @@ export default function App() {
       isFajr: boolean;
     }[] = [];
 
-    if (
-      settings.alerts.Fajr !== 'silent' &&
-      settings.fajrAlarmEnabled &&
-      settings.fajrAlarmMinutesBefore > 0
-    ) {
-      extraEvents.push({
-        id: `${cityNowParts.dateKey}_fajr_alarm_${settings.fajrAlarmMinutesBefore}`,
-        hhmm: applyMinuteOffset(adjustedTodayTimings.Fajr, -settings.fajrAlarmMinutesBefore),
-        label: `منبه الفجر · قبل الفجر بـ ${settings.fajrAlarmMinutesBefore} دقيقة`,
-        prayerLabel: 'منبه الفجر',
-        isFajr: true,
-      });
+    // Fajr Wake-up Alarm (independent of Adhan — plays non-Adhan alarm tone)
+    if (settings.fajrAlarmEnabled && settings.fajrAlarmMinutesBefore > 0) {
+      const alarmHHMM = applyMinuteOffset(
+        adjustedTodayTimings.Fajr,
+        -settings.fajrAlarmMinutesBefore
+      );
+      const alarmId = `${cityNowParts.dateKey}_fajr_alarm_${settings.fajrAlarmMinutesBefore}`;
+      if (alarmHHMM === currentHHMM && !triggeredEventsRef.current.has(alarmId)) {
+        triggeredEventsRef.current.add(alarmId);
+        triggerAdhanVibration();
+        setAudioNotice(null);
+        clearSilentBannerTimer();
+        const alarmSoundId = settings.fajrAlarmSound ?? 'system_alarm';
+        const alarmLabel = getFajrAlarmLabelAr(alarmSoundId, settings.fajrAlarmCustomTitle);
+        setIsPlayingAudio(true);
+        setActiveAdhanBanner(`منبه الفجر · ${alarmLabel}`);
+        setAdhanOverlay({
+          prayerLabel: 'منبه الفجر',
+          timeHHMM: formatTimeDisplay(alarmHHMM, settings.timeFormat),
+          cityLabel: city.nameAr,
+          muezzinLabel: alarmLabel,
+          presetId: settings.audioPreset,
+          isFajr: true,
+          phase: 'fajr_alarm',
+          progress: 0,
+          currentSec: 0,
+        });
+        void playFajrAlarmAudio(
+          alarmSoundId,
+          1,
+          () => {
+            setIsPlayingAudio(false);
+            setActiveAdhanBanner(null);
+            setAdhanOverlay(null);
+          },
+          (cur, dur) => {
+            if (dur > 0) {
+              setAdhanOverlay((prev) =>
+                prev && prev.phase === 'fajr_alarm'
+                  ? { ...prev, progress: Math.min(1, cur / dur), currentSec: cur }
+                  : prev
+              );
+            }
+          },
+          60
+        );
+      }
     }
 
     if (
@@ -1401,6 +1467,8 @@ export default function App() {
     settings.prePrayerMinutes,
     settings.fajrAlarmEnabled,
     settings.fajrAlarmMinutesBefore,
+    settings.fajrAlarmSound,
+    settings.fajrAlarmCustomTitle,
     settings.fajrFirstAdhanEnabled,
     settings.fajrFirstAdhanMinutesBefore,
     settings.jumuahFirstAdhanEnabled,
@@ -1537,6 +1605,70 @@ export default function App() {
       settings.audioPreset,
       settings.duaPreset,
       city.nameAr,
+    ]
+  );
+
+  const handlePreviewFajrAlarm = useCallback(
+    (soundId?: FajrAlarmSoundId) => {
+      const targetSound = soundId ?? settings.fajrAlarmSound ?? 'system_alarm';
+      const alarmLabel = getFajrAlarmLabelAr(targetSound, settings.fajrAlarmCustomTitle);
+      clearSilentBannerTimer();
+      stopAdhanPlayback();
+      stopNativePlayback();
+      setIsPlayingAudio(true);
+      setAudioNotice(null);
+      setActiveAdhanBanner(`تجربة منبه الفجر · ${alarmLabel}`);
+
+      // On Android APK, play through native STREAM_ALARM so user hears the real phone alarm tone & alarm volume
+      const nativeSpec =
+        targetSound === 'system_alarm'
+          ? settings.fajrAlarmCustomUri?.trim() || 'system://alarm'
+          : toAndroidAssetPath(getFajrAlarmAudioPath(targetSound));
+      if (previewNativeFajrAlarm(nativeSpec)) {
+        return;
+      }
+
+      // On web browser preview, play the bundled non-Adhan alarm MP3 with wake-up overlay
+      setAdhanOverlay({
+        prayerLabel: 'منبه الفجر',
+        timeHHMM: formatTimeDisplay(adjustedTodayTimings.Fajr, settings.timeFormat),
+        cityLabel: city.nameAr,
+        muezzinLabel: alarmLabel,
+        presetId: settings.audioPreset,
+        isFajr: true,
+        phase: 'fajr_alarm',
+        progress: 0,
+        currentSec: 0,
+      });
+      void playFajrAlarmAudio(
+        targetSound,
+        1,
+        () => {
+          setIsPlayingAudio(false);
+          setActiveAdhanBanner(null);
+          setAdhanOverlay(null);
+        },
+        (cur, dur) => {
+          if (dur > 0) {
+            setAdhanOverlay((prev) =>
+              prev && prev.phase === 'fajr_alarm'
+                ? { ...prev, progress: Math.min(1, cur / dur), currentSec: cur }
+                : prev
+            );
+          }
+        },
+        20
+      );
+    },
+    [
+      adjustedTodayTimings.Fajr,
+      city.nameAr,
+      clearSilentBannerTimer,
+      settings.audioPreset,
+      settings.fajrAlarmCustomTitle,
+      settings.fajrAlarmCustomUri,
+      settings.fajrAlarmSound,
+      settings.timeFormat,
     ]
   );
 
@@ -1749,6 +1881,7 @@ export default function App() {
         onPreviewAudio={handlePreviewAudio}
         onPreviewDua={handlePreviewDua}
         onPreviewIqamah={handlePreviewIqamah}
+        onPreviewFajrAlarm={handlePreviewFajrAlarm}
         onStopAudio={handleStopAudio}
         onTestReminder={handleTestReminder}
       />

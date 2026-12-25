@@ -1,4 +1,10 @@
-import type { AudioPresetId, DuaPresetId, IqamahPresetId, ObligatoryPrayerKey } from '../types';
+import type {
+  AudioPresetId,
+  DuaPresetId,
+  FajrAlarmSoundId,
+  IqamahPresetId,
+  ObligatoryPrayerKey,
+} from '../types';
 
 export interface AudioPreset {
   id: AudioPresetId;
@@ -423,5 +429,144 @@ export async function playReminderSignal(
       }
       onEnded?.();
     }
+  }
+}
+
+export interface FajrAlarmPreset {
+  id: FajrAlarmSoundId;
+  labelAr: string;
+  subtitleAr: string;
+  /** Bundled non-Adhan MP3 URL (used on web and on Android when not using phone system alarm). */
+  url: string;
+}
+
+export const FAJR_ALARM_PRESETS: FajrAlarmPreset[] = [
+  {
+    id: 'system_alarm',
+    labelAr: 'نغمة منبه الهاتف',
+    subtitleAr: 'الافتراضي · يعمل بصوت منبه الهاتف حتى في الوضع الصامت',
+    url: '/audio/alarm_dawn_chime.mp3',
+  },
+  {
+    id: 'dawn_chime',
+    labelAr: 'نغمة فجر هادئة',
+    subtitleAr: 'أجراس ناعمة ومريحة للاستيقاظ · دون أذان',
+    url: '/audio/alarm_dawn_chime.mp3',
+  },
+  {
+    id: 'classic_bell',
+    labelAr: 'جرس منبه كلاسيكي',
+    subtitleAr: 'رنين منبه واضح ومنتظم للاستيقاظ السريع',
+    url: '/audio/alarm_classic_bell.mp3',
+  },
+  {
+    id: 'gentle_pulse',
+    labelAr: 'رنين استيقاظ متصاعد',
+    subtitleAr: 'نبضات موسيقية دافئة متصاعدة · دون أذان',
+    url: '/audio/alarm_gentle_pulse.mp3',
+  },
+];
+
+export function getFajrAlarmAudioPath(soundId: FajrAlarmSoundId = 'system_alarm'): string {
+  const preset = FAJR_ALARM_PRESETS.find((p) => p.id === soundId) ?? FAJR_ALARM_PRESETS[0];
+  return preset.url;
+}
+
+export function getFajrAlarmLabelAr(
+  soundId: FajrAlarmSoundId = 'system_alarm',
+  customTitle?: string
+): string {
+  if (soundId === 'system_alarm' && customTitle?.trim()) {
+    return `منبه الهاتف · ${customTitle.trim()}`;
+  }
+  const preset = FAJR_ALARM_PRESETS.find((p) => p.id === soundId) ?? FAJR_ALARM_PRESETS[0];
+  return preset.labelAr;
+}
+
+/**
+ * Plays a non-Adhan Fajr wake-up alarm tone in-browser (looped cleanly up to maxDurationSec)
+ * with smooth fade-in. Stopped immediately by stopAdhanPlayback().
+ */
+export async function playFajrAlarmAudio(
+  soundId: FajrAlarmSoundId = 'system_alarm',
+  volume = 0.95,
+  onEnded?: () => void,
+  onProgress?: (currentSec: number, durationSec: number) => void,
+  maxDurationSec = 45
+): Promise<boolean> {
+  const mySeq = ++playbackSeq;
+  await stopCurrentForSwitch();
+  if (playbackSeq !== mySeq) return false;
+
+  const src = getFajrAlarmAudioPath(soundId);
+  try {
+    const targetVol = Math.max(0.1, Math.min(1, volume));
+    const audio = new Audio(src);
+    audio.volume = 0;
+    audio.loop = true;
+    audio.preload = 'auto';
+    activeAudioEl = audio;
+
+    const startedAt = Date.now();
+    let progressTimer: number | null = null;
+    const cleanupTimer = () => {
+      if (progressTimer !== null) {
+        window.clearInterval(progressTimer);
+        progressTimer = null;
+      }
+    };
+
+    audio.addEventListener(
+      'pause',
+      () => {
+        cleanupTimer();
+      },
+      { once: true }
+    );
+    audio.addEventListener(
+      'error',
+      () => {
+        cleanupTimer();
+        if (playbackSeq !== mySeq || activeAudioEl !== audio) return;
+        activeAudioEl = null;
+        void fadeOutAndDispose(audio, 25);
+        onEnded?.();
+      },
+      { once: true }
+    );
+
+    await audio.play();
+    if (playbackSeq !== mySeq || activeAudioEl !== audio) {
+      cleanupTimer();
+      void fadeOutAndDispose(audio, 25);
+      return false;
+    }
+    fadeInAudioVolume(audio, targetVol, 260, mySeq);
+
+    progressTimer = window.setInterval(() => {
+      if (playbackSeq !== mySeq || activeAudioEl !== audio) {
+        cleanupTimer();
+        return;
+      }
+      const elapsedSec = (Date.now() - startedAt) / 1000;
+      onProgress?.(elapsedSec, maxDurationSec);
+      if (elapsedSec >= maxDurationSec) {
+        cleanupTimer();
+        activeAudioEl = null;
+        void fadeOutAndDispose(audio, 120).then(() => onEnded?.());
+      }
+    }, 250);
+
+    return true;
+  } catch {
+    if (playbackSeq === mySeq) {
+      if (activeAudioEl) {
+        const el = activeAudioEl;
+        activeAudioEl = null;
+        void fadeOutAndDispose(el, 25);
+      }
+      onEnded?.();
+    }
+    return false;
   }
 }

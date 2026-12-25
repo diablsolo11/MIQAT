@@ -22,6 +22,8 @@ export type IqamahPresetId = 'makkah' | 'dughairi' | 'surayhi' | 'qassas' | 'dos
 
 export type DuaPresetId = 'classic' | 'afasy' | 'shaarawy';
 
+export type FajrAlarmSoundId = 'system_alarm' | 'dawn_chime' | 'classic_bell' | 'gentle_pulse';
+
 export type ObligatoryPrayerKey = Exclude<PrayerKey, 'Sunrise'>;
 
 export interface CityLocation {
@@ -65,6 +67,9 @@ export interface AppSettings {
   prePrayerMinutes: number;
   fajrAlarmEnabled: boolean;
   fajrAlarmMinutesBefore: number;
+  fajrAlarmSound: FajrAlarmSoundId;
+  fajrAlarmCustomUri?: string;
+  fajrAlarmCustomTitle?: string;
   fajrFirstAdhanEnabled: boolean;
   fajrFirstAdhanMinutesBefore: number;
   jumuahFirstAdhanEnabled: boolean;

@@ -1,15 +1,26 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bell, Clock, RefreshCw, Square, Volume2, X } from 'lucide-react';
+import { AlarmClock, Bell, Clock, Music2, RefreshCw, Square, Volume2, X } from 'lucide-react';
 import { APP_VERSION } from '../data/changelog';
 import { CALCULATION_METHODS, getRegionalFirstAdhanDelays } from '../data/cities';
-import { AUDIO_PRESETS, DUA_PRESETS, IQAMAH_PRESETS } from '../lib/adhanAudio';
-import { hasNativeUpdater, triggerNativeUpdateCheck } from '../lib/deviceBridge';
+import {
+  AUDIO_PRESETS,
+  DUA_PRESETS,
+  FAJR_ALARM_PRESETS,
+  IQAMAH_PRESETS,
+} from '../lib/adhanAudio';
+import {
+  hasNativeAlarmRingtonePicker,
+  hasNativeUpdater,
+  pickNativeAlarmRingtone,
+  triggerNativeUpdateCheck,
+} from '../lib/deviceBridge';
 import { PRAYER_LABELS, PRAYER_ORDER } from '../lib/prayerCalc';
 import type {
   AppSettings,
   AudioPresetId,
   CityLocation,
   DuaPresetId,
+  FajrAlarmSoundId,
   IqamahPresetId,
   ObligatoryPrayerKey,
   PrayerKey,
@@ -42,6 +53,7 @@ interface SettingsModalProps {
   onPreviewAudio: (presetId?: AudioPresetId) => void;
   onPreviewDua: (duaId: DuaPresetId) => void;
   onPreviewIqamah: (iqamahId: IqamahPresetId) => void;
+  onPreviewFajrAlarm: (soundId?: FajrAlarmSoundId) => void;
   onStopAudio: () => void;
   onTestReminder: (kind: 'pre' | 'dua' | 'iqamah') => void;
 }
@@ -59,6 +71,7 @@ export function SettingsModal({
   onPreviewAudio,
   onPreviewDua,
   onPreviewIqamah,
+  onPreviewFajrAlarm,
   onStopAudio,
   onTestReminder,
 }: SettingsModalProps) {
@@ -481,13 +494,16 @@ export function SettingsModal({
                 </div>
               </section>
 
-              {/* Optional Fajr Wake-up Alarm */}
+              {/* Optional Fajr Wake-up Alarm (Phone Alarm Stream + Non-Adhan Sounds) */}
               <section className="space-y-3 pb-5 border-b border-[#f0eee9] dark:border-[#1d2732]">
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="text-sm font-medium">منبه الفجر</div>
+                    <div className="text-sm font-medium flex items-center gap-1.5">
+                      <AlarmClock className="w-4 h-4 text-[#0f5c4d] dark:text-[#66d9be]" />
+                      <span>منبه الفجر</span>
+                    </div>
                     <div className="text-xs text-[#64726d] dark:text-[#91a0ac]">
-                      منبه اختياري لإيقاظك قبل وقت صلاة الفجر
+                      يعمل مع منبه الهاتف (بصوت منبه مستقل دون أذان حتى في الوضع الصامت)
                     </div>
                   </div>
                   <button
@@ -513,27 +529,125 @@ export function SettingsModal({
                 </div>
 
                 {settings.fajrAlarmEnabled && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-xs text-[#64726d] dark:text-[#91a0ac] ml-2">
-                      قبل الفجر بـ:
-                    </span>
-                    {FAJR_ALARM_OPTIONS.map((mins) => {
-                      const active = settings.fajrAlarmMinutesBefore === mins;
-                      return (
+                  <div className="space-y-3 pt-1">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-xs text-[#64726d] dark:text-[#91a0ac] ml-2">
+                        قبل الفجر بـ:
+                      </span>
+                      {FAJR_ALARM_OPTIONS.map((mins) => {
+                        const active = settings.fajrAlarmMinutesBefore === mins;
+                        return (
+                          <button
+                            key={mins}
+                            type="button"
+                            onClick={() => onUpdateSettings({ fajrAlarmMinutesBefore: mins })}
+                            className={`px-3 py-1.5 rounded-lg text-xs font-medium tabular-nums whitespace-nowrap transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[#0f5c4d]/12 text-[#0f5c4d] dark:bg-[#2ea88e]/18 dark:text-[#66d9be]'
+                                : 'bg-[#f4f3ef] text-[#5d6b66] hover:bg-[#ebe9e2] dark:bg-[#172029] dark:text-[#9aa9b5]'
+                            }`}
+                          >
+                            {mins} د
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Alarm Sound Selector (Phone Alarm + Bundled Non-Adhan Tones) */}
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-medium text-[#52605b] dark:text-[#9aa9b5]">
+                          نغمة منبه الفجر
+                        </span>
                         <button
-                          key={mins}
                           type="button"
-                          onClick={() => onUpdateSettings({ fajrAlarmMinutesBefore: mins })}
-                          className={`px-3 py-1.5 rounded-lg text-xs font-medium tabular-nums whitespace-nowrap transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-[#0f5c4d]/12 text-[#0f5c4d] dark:bg-[#2ea88e]/18 dark:text-[#66d9be]'
-                              : 'bg-[#f4f3ef] text-[#5d6b66] hover:bg-[#ebe9e2] dark:bg-[#172029] dark:text-[#9aa9b5]'
-                          }`}
+                          onClick={() =>
+                            isPlayingAudio
+                              ? onStopAudio()
+                              : onPreviewFajrAlarm(settings.fajrAlarmSound)
+                          }
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0f5c4d]/10 hover:bg-[#0f5c4d]/16 dark:bg-[#2ea88e]/15 dark:hover:bg-[#2ea88e]/22 text-[#0f5c4d] dark:text-[#66d9be] text-[11px] font-medium transition-colors cursor-pointer"
                         >
-                          {mins} د
+                          {isPlayingAudio ? (
+                            <>
+                              <Square className="w-3 h-3 fill-current" />
+                              <span>إيقاف</span>
+                            </>
+                          ) : (
+                            <>
+                              <Volume2 className="w-3.5 h-3.5" />
+                              <span>تجربة المنبه</span>
+                            </>
+                          )}
                         </button>
-                      );
-                    })}
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-1.5">
+                        {FAJR_ALARM_PRESETS.map((preset) => {
+                          const selected =
+                            (settings.fajrAlarmSound ?? 'system_alarm') === preset.id;
+                          const subtitle =
+                            preset.id === 'system_alarm' && settings.fajrAlarmCustomTitle
+                              ? `النغمة المختارة من الهاتف: ${settings.fajrAlarmCustomTitle}`
+                              : preset.subtitleAr;
+                          return (
+                            <div
+                              key={preset.id}
+                              className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-xl border transition-colors ${
+                                selected
+                                  ? 'bg-[#0f5c4d]/10 border-[#0f5c4d]/35 dark:bg-[#2ea88e]/14 dark:border-[#2ea88e]/40'
+                                  : 'bg-[#f8f7f3] border-[#eceae3] hover:bg-[#f2f0ea] dark:bg-[#151e27] dark:border-[#202c38] dark:hover:bg-[#19242f]'
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onUpdateSettings({ fajrAlarmSound: preset.id })
+                                }
+                                className="flex-1 min-w-0 text-right cursor-pointer"
+                              >
+                                <div className="text-xs font-semibold text-[#16221f] dark:text-[#eef2f0] truncate">
+                                  {preset.labelAr}
+                                </div>
+                                <div className="text-[11px] text-[#64726d] dark:text-[#91a0ac] truncate mt-0.5">
+                                  {subtitle}
+                                </div>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  onUpdateSettings({ fajrAlarmSound: preset.id });
+                                  onPreviewFajrAlarm(preset.id);
+                                }}
+                                aria-label={`تجربة ${preset.labelAr}`}
+                                className="w-8 h-8 rounded-lg bg-white/80 dark:bg-[#1d2935] border border-[#e3e1da] dark:border-[#283746] text-[#0f5c4d] dark:text-[#66d9be] flex items-center justify-center shrink-0 hover:bg-white dark:hover:bg-[#233240] transition-colors cursor-pointer"
+                              >
+                                <Volume2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {hasNativeAlarmRingtonePicker() &&
+                        (settings.fajrAlarmSound ?? 'system_alarm') === 'system_alarm' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              pickNativeAlarmRingtone(settings.fajrAlarmCustomUri || '')
+                            }
+                            className="w-full min-h-[40px] px-3 py-2 rounded-xl bg-[#f4f3ef] hover:bg-[#eae8e0] dark:bg-[#172029] dark:hover:bg-[#1e2a36] border border-[#e5e2d9] dark:border-[#243240] text-xs font-medium text-[#1b2c27] dark:text-[#dbe6e3] inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                          >
+                            <Music2 className="w-3.5 h-3.5 text-[#0f5c4d] dark:text-[#66d9be]" />
+                            <span>
+                              {settings.fajrAlarmCustomTitle
+                                ? `تغيير نغمة الهاتف (${settings.fajrAlarmCustomTitle})`
+                                : 'اختيار نغمة من منبهات الهاتف'}
+                            </span>
+                          </button>
+                        )}
+                    </div>
                   </div>
                 )}
               </section>

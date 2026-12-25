@@ -27,11 +27,18 @@ export interface AdhanOverlayState {
   duaPresetId?: DuaPresetId;
   iqamahPresetId?: IqamahPresetId;
   isFajr: boolean;
-  phase: 'adhan' | 'dua' | 'iqamah';
+  phase: 'adhan' | 'dua' | 'iqamah' | 'fajr_alarm';
   progress: number; // 0..1
   currentSec: number; // exact playback position in seconds
   silentMode?: boolean;
 }
+
+const FAJR_ALARM_PHRASES = [
+  'الصلاة خير من النوم',
+  'قم إلى صلاة الفجر يرحمك الله',
+  'أصبحنا وأصبح الملك لله',
+  'حيّ على الفلاح · وقت الاستيقاظ للفجر',
+];
 
 interface AdhanOverlayModalProps {
   state: AdhanOverlayState | null;
@@ -54,7 +61,12 @@ export function AdhanOverlayModal({ state, onStop }: AdhanOverlayModalProps) {
   if (!state) return null;
 
   const { phrases, index: activeIdx } =
-    state.phase === 'dua'
+    state.phase === 'fajr_alarm'
+      ? {
+          phrases: FAJR_ALARM_PHRASES,
+          index: Math.floor(Math.max(0, state.currentSec) / 4) % FAJR_ALARM_PHRASES.length,
+        }
+      : state.phase === 'dua'
       ? getDuaPhraseAtTime(state.duaPresetId ?? 'classic', state.currentSec)
       : state.phase === 'iqamah'
       ? getIqamahPhraseAtTime(state.iqamahPresetId ?? 'makkah', state.currentSec)
@@ -67,7 +79,9 @@ export function AdhanOverlayModal({ state, onStop }: AdhanOverlayModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label={
-        state.phase === 'dua'
+        state.phase === 'fajr_alarm'
+          ? 'منبه الاستيقاظ لصلاة الفجر'
+          : state.phase === 'dua'
           ? 'دعاء بعد الأذان'
           : state.phase === 'iqamah'
           ? 'إقامة الصلاة'
@@ -105,7 +119,7 @@ export function AdhanOverlayModal({ state, onStop }: AdhanOverlayModalProps) {
           className="px-3.5 py-2 rounded-full bg-white/14 hover:bg-white/22 active:scale-95 border border-white/18 sm:backdrop-blur-md text-white/90 text-xs font-medium inline-flex items-center gap-1.5 transition-all cursor-pointer"
         >
           <Square className="w-3 h-3 fill-white/80" />
-          <span>إيقاف</span>
+          <span>{state.phase === 'fajr_alarm' ? 'إيقاف المنبه' : 'إيقاف'}</span>
         </button>
       </div>
 
@@ -118,7 +132,9 @@ export function AdhanOverlayModal({ state, onStop }: AdhanOverlayModalProps) {
             <span className="w-[3px] h-full rounded-full bg-[#7fe6cc] origin-bottom adhan-eq-3" />
           </span>
           <span>
-            {state.phase === 'dua'
+            {state.phase === 'fajr_alarm'
+              ? 'منبه الاستيقاظ لصلاة الفجر'
+              : state.phase === 'dua'
               ? state.silentMode
                 ? 'دعاء بعد الأذان · صامت'
                 : 'دعاء بعد الأذان'

@@ -1255,6 +1255,8 @@ jobs:
           import android.media.AudioFocusRequest;
           import android.media.AudioManager;
           import android.media.MediaPlayer;
+          import android.media.RingtoneManager;
+          import android.net.Uri;
           import android.os.Build;
           import android.os.Handler;
           import android.os.IBinder;
@@ -1274,6 +1276,7 @@ jobs:
               private final Handler silentHandler = new Handler(Looper.getMainLooper());
               private Runnable silentStepRunnable;
               private Runnable fadeRunnable;
+              private Runnable alarmTimeoutRunnable;
               private MediaPlayer player;
               private Object audioFocusRequest;
               private final AudioManager.OnAudioFocusChangeListener focusListener = focusChange -> {
@@ -1313,7 +1316,8 @@ jobs:
                   String timeHHMM,
                   String cityLabel,
                   String muezzinLabel,
-                  boolean silentMode
+                  boolean silentMode,
+                  String kind
               ) {
                   Intent svc = new Intent(context, AlarmPlaybackService.class);
                   svc.putExtra("id", id);
@@ -1328,6 +1332,27 @@ jobs:
                   svc.putExtra("cityLabel", cityLabel);
                   svc.putExtra("muezzinLabel", muezzinLabel);
                   svc.putExtra("silentMode", silentMode);
+                  svc.putExtra("kind", kind != null ? kind : "adhan");
+                  svc.putExtra("previewOnly", false);
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      context.startForegroundService(svc);
+                  } else {
+                      context.startService(svc);
+                  }
+              }
+
+              public static void startFajrAlarmPreview(Context context, String soundSpec) {
+                  Intent svc = new Intent(context, AlarmPlaybackService.class);
+                  svc.putExtra("id", 9877);
+                  svc.putExtra("title", "تجربة منبه الفجر");
+                  svc.putExtra("body", "يعمل بصوت منبه الهاتف");
+                  svc.putExtra("audioAsset", soundSpec != null && !soundSpec.isEmpty() ? soundSpec : "system://alarm");
+                  svc.putExtra("isAdhan", false);
+                  svc.putExtra("isFajr", true);
+                  svc.putExtra("prayerLabel", "منبه الفجر");
+                  svc.putExtra("silentMode", false);
+                  svc.putExtra("kind", "fajr_alarm");
+                  svc.putExtra("previewOnly", true);
                   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                       context.startForegroundService(svc);
                   } else {
@@ -1374,7 +1399,14 @@ jobs:
                   }
               }
 
-              private void requestMediaAudioFocus(AudioAttributes attrs) {
+              private void cancelAlarmTimeout() {
+                  if (alarmTimeoutRunnable != null) {
+                      silentHandler.removeCallbacks(alarmTimeoutRunnable);
+                      alarmTimeoutRunnable = null;
+                  }
+              }
+
+              private void requestAudioFocusWithStream(AudioAttributes attrs, int legacyStream) {
                   try {
                       AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
                       if (am == null) return;
@@ -1387,7 +1419,7 @@ jobs:
                           audioFocusRequest = req;
                           am.requestAudioFocus(req);
                       } else {
-                          am.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
+                          am.requestAudioFocus(focusListener, legacyStream, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
                       }
                   } catch (Exception ignored) {
                   }
@@ -1409,6 +1441,7 @@ jobs:
 
               private void releasePlayer() {
                   cancelFade();
+                  cancelAlarmTimeout();
                   abandonMediaAudioFocus();
                   if (player != null) {
                       try {
@@ -1460,7 +1493,7 @@ jobs:
                       } else {
                           mp.setAudioStreamType(AudioManager.STREAM_MUSIC);
                       }
-                      requestMediaAudioFocus(mediaAttrs);
+                      requestAudioFocusWithStream(mediaAttrs, AudioManager.STREAM_MUSIC);
                       setPlayerAsset(mp, firstAsset);
                       mp.setOnCompletionListener(p -> {
                           if (secondAsset != null && !secondAsset.isEmpty()) {
@@ -1481,28 +1514,120 @@ jobs:
                       isPlaying = true;
                       player = mp;
                       mp.start();
-                      final int totalSteps = 8;
-                      final int[] step = new int[]{0};
-                      fadeRunnable = new Runnable() {
-                          @Override
-                          public void run() {
-                              if (player != mp || !isPlaying) return;
-                              step[0]++;
-                              float t = Math.min(1f, step[0] / (float) totalSteps);
-                              float vol = t * t;
+                      startSmoothFadeIn(mp);
+                  } catch (Exception e) {
+                      stopAndFinish();
+                  }
+              }
+
+              private void startSmoothFadeIn(MediaPlayer mp) {
+                  final int totalSteps = 8;
+                  final int[] step = new int[]{0};
+                  fadeRunnable = new Runnable() {
+                      @Override
+                      public void run() {
+                          if (player != mp || !isPlaying) return;
+                          step[0]++;
+                          float t = Math.min(1f, step[0] / (float) totalSteps);
+                          float vol = t * t;
+                          try {
+                              mp.setVolume(vol, vol);
+                          } catch (Exception ignored) {
+                              return;
+                          }
+                          if (step[0] < totalSteps) {
+                              silentHandler.postDelayed(this, 30L);
+                          } else {
+                              fadeRunnable = null;
+                          }
+                      }
+                  };
+                  silentHandler.postDelayed(fadeRunnable, 160L);
+              }
+
+              private Uri resolvePhoneAlarmUri(String soundSpec) {
+                  try {
+                      if (soundSpec != null && (soundSpec.startsWith("content://") || soundSpec.startsWith("android.resource://") || soundSpec.startsWith("file://"))) {
+                          return Uri.parse(soundSpec);
+                      }
+                  } catch (Exception ignored) {
+                  }
+                  Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+                  if (uri == null) uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+                  if (uri == null) uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION);
+                  return uri;
+              }
+
+              /**
+               * Plays Fajr wake-up alarm on the phone's dedicated ALARM stream (USAGE_ALARM / STREAM_ALARM),
+               * using either the phone's alarm ringtone (system://alarm or content:// URI) or a bundled non-Adhan MP3.
+               * Loops continuously like a native phone alarm until stopped or maxDurationMs elapses.
+               */
+              private void playFajrWakeupAlarm(String soundSpec, int maxDurationMs) {
+                  releasePlayer();
+                  acquireWakeLock();
+                  activePhase = "fajr_alarm";
+                  try {
+                      MediaPlayer mp = new MediaPlayer();
+                      AudioAttributes alarmAttrs = new AudioAttributes.Builder()
+                          .setUsage(AudioAttributes.USAGE_ALARM)
+                          .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                          .build();
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                          mp.setAudioAttributes(alarmAttrs);
+                      } else {
+                          mp.setAudioStreamType(AudioManager.STREAM_ALARM);
+                      }
+                      requestAudioFocusWithStream(alarmAttrs, AudioManager.STREAM_ALARM);
+
+                      boolean configured = false;
+                      boolean wantsSystemOrUri = soundSpec == null
+                          || soundSpec.isEmpty()
+                          || "system://alarm".equals(soundSpec)
+                          || soundSpec.startsWith("content://")
+                          || soundSpec.startsWith("android.resource://")
+                          || soundSpec.startsWith("file://");
+
+                      if (wantsSystemOrUri) {
+                          Uri alarmUri = resolvePhoneAlarmUri(soundSpec);
+                          if (alarmUri != null) {
                               try {
-                                  mp.setVolume(vol, vol);
+                                  mp.setDataSource(this, alarmUri);
+                                  configured = true;
                               } catch (Exception ignored) {
-                                  return;
-                              }
-                              if (step[0] < totalSteps) {
-                                  silentHandler.postDelayed(this, 30L);
-                              } else {
-                                  fadeRunnable = null;
+                                  mp.reset();
+                                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                                      mp.setAudioAttributes(alarmAttrs);
+                                  } else {
+                                      mp.setAudioStreamType(AudioManager.STREAM_ALARM);
+                                  }
                               }
                           }
-                      };
-                      silentHandler.postDelayed(fadeRunnable, 160L);
+                      }
+
+                      if (!configured) {
+                          String fallbackAsset = (soundSpec != null && soundSpec.startsWith("public/"))
+                              ? soundSpec
+                              : "public/audio/alarm_dawn_chime.mp3";
+                          setPlayerAsset(mp, fallbackAsset);
+                      }
+
+                      mp.setLooping(true);
+                      mp.setOnErrorListener((p, what, extra) -> {
+                          stopAndFinish();
+                          return true;
+                      });
+                      mp.prepare();
+                      mp.setVolume(0f, 0f);
+                      activeDurationMs = maxDurationMs;
+                      activeStartMs = System.currentTimeMillis();
+                      isPlaying = true;
+                      player = mp;
+                      mp.start();
+                      startSmoothFadeIn(mp);
+
+                      alarmTimeoutRunnable = this::stopAndFinish;
+                      silentHandler.postDelayed(alarmTimeoutRunnable, maxDurationMs);
                   } catch (Exception e) {
                       stopAndFinish();
                   }
@@ -1612,15 +1737,18 @@ jobs:
                   String timeHHMM = intent.getStringExtra("timeHHMM");
                   String cityLabel = intent.getStringExtra("cityLabel");
                   String muezzinLabel = intent.getStringExtra("muezzinLabel");
+                  String kind = intent.getStringExtra("kind");
+                  boolean previewOnly = intent.getBooleanExtra("previewOnly", false);
+                  boolean isFajrAlarm = "fajr_alarm".equals(kind);
                   if (title == null) title = "ميقات";
                   if (body == null) body = "";
 
-                  boolean isIqamah = audioAsset != null && audioAsset.contains("iqamah");
-                  String initialPhase = isIqamah ? "iqamah" : "adhan";
-                  String chainedDuaAsset = isIqamah ? null : duaAsset;
+                  boolean isIqamah = !isFajrAlarm && audioAsset != null && audioAsset.contains("iqamah");
+                  String initialPhase = isFajrAlarm ? "fajr_alarm" : (isIqamah ? "iqamah" : "adhan");
+                  String chainedDuaAsset = (isIqamah || isFajrAlarm) ? null : duaAsset;
 
                   Intent fullScreenIntent = null;
-                  if (isAdhan) {
+                  if (isAdhan && !previewOnly) {
                       fullScreenIntent = new Intent(this, AdhanActivity.class);
                       fullScreenIntent.setFlags(
                           Intent.FLAG_ACTIVITY_NEW_TASK |
@@ -1635,18 +1763,20 @@ jobs:
                           "muezzinLabel",
                           (muezzinLabel != null && !muezzinLabel.isEmpty())
                               ? muezzinLabel
-                              : (isIqamah ? "إقامة المسجد الحرام" : "")
+                              : (isFajrAlarm ? "منبه الهاتف" : (isIqamah ? "إقامة المسجد الحرام" : ""))
                       );
                       fullScreenIntent.putExtra("isFajr", isFajr);
                       fullScreenIntent.putExtra("audioAsset", audioAsset != null ? audioAsset : "");
                       fullScreenIntent.putExtra("duaAsset", chainedDuaAsset != null ? chainedDuaAsset : "");
-                      fullScreenIntent.putExtra("silentMode", silentMode);
+                      fullScreenIntent.putExtra("silentMode", !isFajrAlarm && silentMode);
                       fullScreenIntent.putExtra("initialPhase", initialPhase);
                   }
 
                   activePhase = initialPhase;
                   activeStartMs = System.currentTimeMillis();
-                  activeDurationMs = resolveSilentDurationMs(audioAsset, initialPhase);
+                  activeDurationMs = isFajrAlarm
+                      ? (previewOnly ? 12000 : 120000)
+                      : resolveSilentDurationMs(audioAsset, initialPhase);
                   isPlaying = true;
 
                   Notification notif = AlarmReceiver.buildNotification(this, activeNotifId, title, body, true, fullScreenIntent);
@@ -1667,7 +1797,9 @@ jobs:
                       }
                   }
 
-                  if (silentMode) {
+                  if (isFajrAlarm) {
+                      playFajrWakeupAlarm(audioAsset, previewOnly ? 12000 : 120000);
+                  } else if (silentMode) {
                       startSilentChain(audioAsset, chainedDuaAsset, initialPhase);
                   } else {
                       playAssetChain(audioAsset, chainedDuaAsset, initialPhase);
@@ -2113,7 +2245,8 @@ jobs:
 
                   boolean isAdhan = "adhan".equals(kind);
                   boolean isIqamah = "iqamah".equals(kind);
-                  boolean showFullScreen = isAdhan || isIqamah;
+                  boolean isFajrAlarm = "fajr_alarm".equals(kind);
+                  boolean showFullScreen = isAdhan || isIqamah || isFajrAlarm;
                   long wakeMs = showFullScreen ? 4000L : 2600L;
                   long releaseMs = showFullScreen ? 2500L : 1700L;
 
@@ -2122,28 +2255,30 @@ jobs:
                   if (showFullScreen) {
                       wakeScreenBriefly(context);
                   }
-                  if (isAdhan) {
+                  if (isAdhan || isFajrAlarm) {
                       vibrateAdhan(context);
                   } else {
                       vibrateReminder(context);
                   }
 
                   // Silent/Vibrate mode: pre-prayer reminder shows notification + vibrate only;
-                  // Adhan (+ Dua) AND Iqamah ALWAYS open the full-screen screen (vibration only, no audio!)
+                  // Adhan/Iqamah open full-screen with vibration only;
+                  // Fajr wake-up alarm ALWAYS plays on the phone's ALARM stream (like Clock alarm).
                   if (isSilentOrVibrate && !showFullScreen) {
                       showNotification(context, id, title, body + " · اهتزاز فقط", false);
                       new Handler(Looper.getMainLooper()).postDelayed(AlarmReceiver::releaseWakeLock, releaseMs);
                       return;
                   }
 
+                  boolean effectiveSilent = !isFajrAlarm && isSilentOrVibrate;
                   try {
                       AlarmPlaybackService.startPlayback(
                           context,
                           id,
                           title,
-                          isSilentOrVibrate ? body + " · اهتزاز فقط" : body,
+                          effectiveSilent ? body + " · اهتزاز فقط" : body,
                           audioAsset,
-                          isIqamah ? null : duaAsset,
+                          (isIqamah || isFajrAlarm) ? null : duaAsset,
                           showFullScreen,
                           isFajr,
                           prayerLabel,
@@ -2152,7 +2287,8 @@ jobs:
                           isIqamah
                               ? ((muezzinLabel != null && !muezzinLabel.isEmpty()) ? muezzinLabel : "إقامة المسجد الحرام")
                               : muezzinLabel,
-                          isSilentOrVibrate
+                          effectiveSilent,
+                          kind
                       );
                   } catch (Exception ignored) {
                       showNotification(context, id, title, body, false);
@@ -2224,6 +2360,13 @@ jobs:
                   "حَيَّ عَلَى الْفَلَاحِ",
                   "اللَّهُ أَكْبَرُ، اللَّهُ أَكْبَرُ",
                   "لَا إِلَهَ إِلَّا اللَّهُ"
+              };
+
+              private static final String[] FAJR_ALARM_PHRASES = new String[]{
+                  "الصَّلَاةُ خَيْرٌ مِنَ النَّوْمِ",
+                  "قُمْ إِلَى صَلَاةِ الْفَجْرِ يَرْحَمُكَ اللَّهُ",
+                  "أَصْبَحْنَا وَأَصْبَحَ الْمُلْكُ لِلَّهِ",
+                  "حَيَّ عَلَى الْفَلَاحِ · وَقْتُ الِاسْتِيقَاظِ لِلْفَجْرِ"
               };
 
               private static final String[] FAJR_PHRASES = new String[]{
@@ -2538,10 +2681,20 @@ jobs:
                       String phase = AlarmPlaybackService.activePhase;
                       boolean inDua = "dua".equals(phase);
                       boolean inIqamah = "iqamah".equals(phase);
+                      boolean inFajrAlarm = "fajr_alarm".equals(phase);
                       if (!phase.equals(lastPhase)) {
                           lastPhase = phase;
                           lastPhraseIdx = -1;
-                          if (inDua) {
+                          if (inFajrAlarm) {
+                              setVolumeControlStream(android.media.AudioManager.STREAM_ALARM);
+                              phaseLabelView.setText("منبه الاستيقاظ لصلاة الفجر");
+                              prevPhraseView.setVisibility(View.VISIBLE);
+                              nextPhraseView.setVisibility(View.VISIBLE);
+                              progressTrack.setVisibility(View.VISIBLE);
+                              activePhraseView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
+                              prevPhraseView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+                              nextPhraseView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+                          } else if (inDua) {
                               phaseLabelView.setText(silentMode ? "دعاء بعد الأذان · صامت" : "دعاء بعد الأذان");
                               prevPhraseView.setVisibility(View.VISIBLE);
                               nextPhraseView.setVisibility(View.VISIBLE);
@@ -2574,16 +2727,23 @@ jobs:
                       if (AlarmPlaybackService.isPlaying && AlarmPlaybackService.activeStartMs > 0L) {
                           elapsedSec = Math.max(0.0, (System.currentTimeMillis() - AlarmPlaybackService.activeStartMs) / 1000.0);
                       }
-                      double[] starts = inDua ? resolveDuaStartTimes() : (inIqamah ? resolveIqamahStartTimes() : resolveStartTimes());
-                      String[] phrases = inDua
-                          ? resolveDuaPhrases()
-                          : (inIqamah
-                              ? resolveIqamahPhrases()
-                              : (starts.length == FAJR_PHRASES.length
-                                  ? FAJR_PHRASES
-                                  : (audioAsset != null && audioAsset.contains("qassas") ? QASSAS_ADHAN_PHRASES : REGULAR_PHRASES)));
-                      double lag = (inDua || inIqamah) ? DUA_SYNC_LAG_SEC : VOICE_SYNC_LAG_SEC;
-                      int idx = Math.min(resolvePhraseIndexAtSec(starts, elapsedSec, lag), phrases.length - 1);
+                      String[] phrases;
+                      int idx;
+                      if (inFajrAlarm) {
+                          phrases = FAJR_ALARM_PHRASES;
+                          idx = ((int) (elapsedSec / 4.0)) % FAJR_ALARM_PHRASES.length;
+                      } else {
+                          double[] starts = inDua ? resolveDuaStartTimes() : (inIqamah ? resolveIqamahStartTimes() : resolveStartTimes());
+                          phrases = inDua
+                              ? resolveDuaPhrases()
+                              : (inIqamah
+                                  ? resolveIqamahPhrases()
+                                  : (starts.length == FAJR_PHRASES.length
+                                      ? FAJR_PHRASES
+                                      : (audioAsset != null && audioAsset.contains("qassas") ? QASSAS_ADHAN_PHRASES : REGULAR_PHRASES)));
+                          double lag = (inDua || inIqamah) ? DUA_SYNC_LAG_SEC : VOICE_SYNC_LAG_SEC;
+                          idx = Math.min(resolvePhraseIndexAtSec(starts, elapsedSec, lag), phrases.length - 1);
+                      }
                       if (idx != lastPhraseIdx) {
                           int prevIdx = lastPhraseIdx;
                           lastPhraseIdx = idx;
@@ -2789,7 +2949,12 @@ jobs:
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
-                  setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
+                  String initPhase = getIntent() != null ? getIntent().getStringExtra("initialPhase") : null;
+                  setVolumeControlStream(
+                      "fajr_alarm".equals(initPhase)
+                          ? android.media.AudioManager.STREAM_ALARM
+                          : android.media.AudioManager.STREAM_MUSIC
+                  );
                   applyLockScreenFlags();
                   activeRef = new WeakReference<>(this);
 
@@ -2847,7 +3012,7 @@ jobs:
                   ));
 
                   Button stopBtn = new Button(this);
-                  stopBtn.setText("إيقاف");
+                  stopBtn.setText("fajr_alarm".equals(initPhase) ? "إيقاف المنبه" : "إيقاف");
                   stopBtn.setAllCaps(false);
                   stopBtn.setTextColor(Color.parseColor("#D9FFFFFF"));
                   stopBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
@@ -4203,6 +4368,8 @@ jobs:
           import android.content.res.Configuration;
           import android.graphics.Color;
           import android.media.AudioManager;
+          import android.media.Ringtone;
+          import android.media.RingtoneManager;
           import android.net.Uri;
           import android.os.Build;
           import android.os.Bundle;
@@ -4218,8 +4385,10 @@ jobs:
           import androidx.core.view.WindowInsetsCompat;
           import androidx.core.view.WindowInsetsControllerCompat;
           import com.getcapacitor.BridgeActivity;
+          import org.json.JSONObject;
 
           public class MainActivity extends BridgeActivity {
+              private static final int REQ_PICK_ALARM_RINGTONE = 202;
               private AppUpdater appUpdater;
               private void applySystemBarTheme() {
                   int nightMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
@@ -4429,6 +4598,35 @@ jobs:
                       if (appUpdater != null) {
                           appUpdater.openInstallPermissionSettingsFromWeb();
                       }
+                  }
+
+                  @JavascriptInterface
+                  public void pickAlarmRingtone(String currentUri) {
+                      runOnUiThread(() -> {
+                          try {
+                              Intent intent = new Intent(RingtoneManager.ACTION_RINGTONE_PICKER);
+                              intent.putExtra(RingtoneManager.EXTRA_RINGTONE_TYPE, RingtoneManager.TYPE_ALARM);
+                              intent.putExtra(RingtoneManager.EXTRA_RINGTONE_TITLE, "اختر نغمة منبه الفجر");
+                              intent.putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false);
+                              intent.putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true);
+                              Uri existing = null;
+                              if (currentUri != null && !currentUri.trim().isEmpty() && !"system://alarm".equals(currentUri.trim())) {
+                                  existing = Uri.parse(currentUri.trim());
+                              } else {
+                                  existing = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+                              }
+                              if (existing != null) {
+                                  intent.putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existing);
+                              }
+                              startActivityForResult(intent, REQ_PICK_ALARM_RINGTONE);
+                          } catch (Exception ignored) {
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void previewFajrAlarm(String soundSpec) {
+                      AlarmPlaybackService.startFajrAlarmPreview(MainActivity.this, soundSpec);
                   }
 
                   @JavascriptInterface
@@ -4676,6 +4874,45 @@ jobs:
                           decor.postDelayed(this::continueOnboardingPermissions, 280);
                       } else {
                           continueOnboardingPermissions();
+                      }
+                  }
+              }
+
+              @Override
+              protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+                  super.onActivityResult(requestCode, resultCode, data);
+                  if (requestCode == REQ_PICK_ALARM_RINGTONE && resultCode == RESULT_OK && data != null) {
+                      try {
+                          Uri picked = data.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI);
+                          if (picked != null) {
+                              String title = "نغمة منبه الهاتف";
+                              try {
+                                  Ringtone rt = RingtoneManager.getRingtone(this, picked);
+                                  if (rt != null) {
+                                      String rtTitle = rt.getTitle(this);
+                                      if (rtTitle != null && !rtTitle.trim().isEmpty()) {
+                                          title = rtTitle.trim();
+                                      }
+                                  }
+                              } catch (Exception ignored) {
+                              }
+                              JSONObject payload = new JSONObject();
+                              payload.put("uri", picked.toString());
+                              payload.put("title", title);
+                              final String detailJson = payload.toString();
+                              if (getBridge() != null && getBridge().getWebView() != null) {
+                                  runOnUiThread(() -> {
+                                      try {
+                                          getBridge().getWebView().evaluateJavascript(
+                                              "window.dispatchEvent(new CustomEvent('miqat:alarm-ringtone-picked', { detail: " + detailJson + " }));",
+                                              null
+                                          );
+                                      } catch (Exception ignored) {
+                                      }
+                                  });
+                              }
+                          }
+                      } catch (Exception ignored) {
                       }
                   }
               }

@@ -3,7 +3,7 @@ export type RingerMode = 'silent' | 'vibrate' | 'normal';
 export interface NativeScheduledAlarm {
   id: number;
   triggerAtMs: number;
-  kind: 'pre' | 'adhan' | 'iqamah';
+  kind: 'pre' | 'adhan' | 'iqamah' | 'fajr_alarm';
   title: string;
   body: string;
   /** Asset path inside Android APK, e.g. "public/audio/dosari.mp3". */
@@ -57,6 +57,8 @@ interface MiqatNativeBridge {
   startInAppUpdate?: () => void;
   cancelInAppUpdate?: () => void;
   openInstallPermissionSettings?: () => void;
+  pickAlarmRingtone?: (currentUri: string) => void;
+  previewFajrAlarm?: (soundSpec: string) => void;
 }
 
 export type NativeUpdateStatus =
@@ -386,4 +388,38 @@ export function openNativeInstallPermissionSettings(): void {
   } catch {
     // ignore
   }
+}
+
+/** True when running inside the Android APK with native alarm ringtone picker support. */
+export function hasNativeAlarmRingtonePicker(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.MiqatNative?.pickAlarmRingtone === 'function'
+  );
+}
+
+/** Opens Android's native Alarm Ringtone Picker (TYPE_ALARM) to pick a phone alarm sound. */
+export function pickNativeAlarmRingtone(currentUri = ''): boolean {
+  try {
+    if (typeof window.MiqatNative?.pickAlarmRingtone === 'function') {
+      window.MiqatNative.pickAlarmRingtone(currentUri || '');
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+/** Previews a Fajr alarm sound on Android's STREAM_ALARM channel (supports system://alarm, content:// URI, or public/audio/...). */
+export function previewNativeFajrAlarm(soundSpec: string): boolean {
+  try {
+    if (typeof window.MiqatNative?.previewFajrAlarm === 'function') {
+      window.MiqatNative.previewFajrAlarm(soundSpec);
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
 }

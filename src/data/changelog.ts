@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.6.3';
+export const APP_VERSION = '2.6.4';
 
 export interface ReleaseNoteItem {
   title: string;
@@ -8,6 +8,10 @@ export interface ReleaseNoteItem {
 export const LATEST_RELEASE_DATE = 'ديسمبر 2026';
 
 export const LATEST_RELEASE_NOTES: ReleaseNoteItem[] = [
+  {
+    title: 'منبه الفجر المرتبط بمنبه الهاتف وبأصوات مستقلة',
+    desc: 'أصبح منبه الفجر يعمل عبر قناة منبه الهاتف (حتى في الوضع الصامت أو خفض الوسائط) بنغمة منبه الهاتف أو اختيار أي نغمة من جهازك أو 3 نغمات استيقاظ هادئة دون أذان.',
+  },
   {
     title: 'لافتة تحديث مدمجة تماماً بتصميم ميقات',
     desc: 'أصبحت لافتة التحديث وزر «تحديث الآن» وشريط التحميل ونافذة الصلاحية جزءاً أصيلاً من واجهة التطبيق بنفس الخطوط والأيقونات والبطاقات والألوان الزمردية والذهبية في الوضعين الفاتح والداكن.',
