@@ -4391,6 +4391,16 @@ jobs:
                           appUpdater.checkForUpdate(true);
                       }
                   }
+
+                  @JavascriptInterface
+                  public int getAppVersionCode() {
+                      return BuildConfig.VERSION_CODE;
+                  }
+
+                  @JavascriptInterface
+                  public String getAppVersionName() {
+                      return BuildConfig.VERSION_NAME;
+                  }
               }
 
               private int onboardingStep = 0;

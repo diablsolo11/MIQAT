@@ -1,6 +1,6 @@
 {
-  "latest_version_code": 20502,
-  "latest_version_name": "2.5.0",
-  "changelog": "• أذان الفجر الأصلي بـ «الصلاة خير من النوم» للمؤذنين\n• أصوات جديدة للإقامة\n• إصلاح ساعة إشعار ريدمي وشاومي\n• توقيت تلقائي للأذان الأول للفجر والجمعة\n• خلفيات مساجد جديدة وانتقالات أكثر سلاسة",
-  "download_url": "https://github.com/diablsolo11/MIQAT/releases/download/v2.5.0-b22/miqat-release.apk"
+  "latest_version_code": 20501,
+  "latest_version_name": "2.6.0",
+  "changelog": "• تحديث ذاتي تلقائي داخل التطبيق\n• إشعار بالتحديث حتى عند إغلاق التطبيق\n• التحكم بالصوت عبر صوت الوسائط لجميع الهواتف\n• أذان الفجر الأصلي بـ «الصلاة خير من النوم» وأصوات الإقامة\n• توقيت تلقائي للأذان الأول وخلفيات مساجد جديدة",
+  "download_url": "https://github.com/diablsolo11/MIQAT/releases/download/v2.5.0-b21/miqat-release.apk"
 }

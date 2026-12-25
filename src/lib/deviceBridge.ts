@@ -50,6 +50,8 @@ interface MiqatNativeBridge {
     muezzinLabel: string,
     prevEpochMs: number
   ) => void;
+  getAppVersionCode?: () => number;
+  getAppVersionName?: () => string;
 }
 
 declare global {
@@ -263,4 +265,30 @@ export function vibrateReminderPattern(): void {
       // ignore
     }
   }
+}
+
+/** Returns the native Android BuildConfig.VERSION_CODE when running inside the APK, or null on web. */
+export function getNativeVersionCode(): number | null {
+  try {
+    const code = window.MiqatNative?.getAppVersionCode?.();
+    if (typeof code === 'number' && Number.isFinite(code) && code > 0) {
+      return Math.floor(code);
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+/** Returns the native Android BuildConfig.VERSION_NAME when running inside the APK, or null on web. */
+export function getNativeVersionName(): string | null {
+  try {
+    const name = window.MiqatNative?.getAppVersionName?.();
+    if (typeof name === 'string' && name.trim()) {
+      return name.trim();
+    }
+  } catch {
+    // ignore
+  }
+  return null;
 }

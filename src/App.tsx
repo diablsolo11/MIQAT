@@ -39,6 +39,7 @@ import {
   stopAdhanPlayback,
 } from './lib/adhanAudio';
 import {
+  getNativeVersionCode,
   getPhoneRingerMode,
   hasNativeAlarmScheduler,
   isDndAccessGranted,
@@ -189,27 +190,31 @@ export default function App() {
   const [showSplash, setShowSplash] = useState(true);
   const [showPermissionsIntro, setShowPermissionsIntro] = useState(false);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
+  const getCurrentReleaseKey = useCallback(() => {
+    const nativeCode = getNativeVersionCode();
+    return nativeCode !== null ? `${APP_VERSION}+${nativeCode}` : APP_VERSION;
+  }, []);
   const handleSplashDone = useCallback(() => {
     setShowSplash(false);
     try {
       const acked = localStorage.getItem(STORAGE_PERMS_ACK) === 'true';
       if (!acked) {
         setShowPermissionsIntro(true);
-      } else if (localStorage.getItem(STORAGE_LAST_SEEN_VERSION) !== APP_VERSION) {
+      } else if (localStorage.getItem(STORAGE_LAST_SEEN_VERSION) !== getCurrentReleaseKey()) {
         setShowWhatsNew(true);
       }
     } catch {
       setShowPermissionsIntro(true);
     }
-  }, []);
+  }, [getCurrentReleaseKey]);
   const handleAcknowledgeWhatsNew = useCallback(() => {
     try {
-      localStorage.setItem(STORAGE_LAST_SEEN_VERSION, APP_VERSION);
+      localStorage.setItem(STORAGE_LAST_SEEN_VERSION, getCurrentReleaseKey());
     } catch {
       // ignore
     }
     setShowWhatsNew(false);
-  }, []);
+  }, [getCurrentReleaseKey]);
   const [cityPickerOpen, setCityPickerOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -343,7 +348,7 @@ export default function App() {
   const handleAcknowledgePermissions = useCallback(() => {
     try {
       localStorage.setItem(STORAGE_PERMS_ACK, 'true');
-      if (localStorage.getItem(STORAGE_LAST_SEEN_VERSION) !== APP_VERSION) {
+      if (localStorage.getItem(STORAGE_LAST_SEEN_VERSION) !== getCurrentReleaseKey()) {
         setShowWhatsNew(true);
       }
     } catch {
@@ -367,7 +372,7 @@ export default function App() {
         }
       }, 900);
     }
-  }, [handleDetectLocation]);
+  }, [getCurrentReleaseKey, handleDetectLocation]);
 
   // Live 1-second clock ticker that automatically pauses when app is backgrounded/screen is off
   useEffect(() => {
