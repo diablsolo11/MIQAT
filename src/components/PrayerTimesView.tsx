@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import {
   BellOff,
   Compass,
@@ -33,8 +34,19 @@ export interface ActiveIqamahInfo {
   iqamahTimeHHMM: string;
 }
 
-const DAY_HERO_IMAGE = '/src/assets/images/hero_mosque_courtyard_1797855848351.jpg';
-const NIGHT_HERO_IMAGE = '/src/assets/images/sanctuary_dusk_horizon_1797855853115.jpg';
+const DAY_HERO_SCENES = [
+  '/assets/mosques/mosque_3.jpg',
+  '/assets/mosques/mosque_7.jpg',
+  '/assets/mosques/mosque_6.jpg',
+  '/assets/mosques/mosque_1.jpg',
+];
+
+const NIGHT_HERO_SCENES = [
+  '/assets/mosques/mosque_4.jpg',
+  '/assets/mosques/mosque_5.jpg',
+  '/assets/mosques/mosque_8.jpg',
+  '/assets/mosques/mosque_2.jpg',
+];
 
 interface PrayerTimesViewProps {
   city: CityLocation;
@@ -80,21 +92,38 @@ export function PrayerTimesView({
 }: PrayerTimesViewProps) {
   const method =
     CALCULATION_METHODS.find((m) => m.id === settings.methodId) ?? CALCULATION_METHODS[0];
-  const heroImg = isNight ? NIGHT_HERO_IMAGE : DAY_HERO_IMAGE;
+  const heroScenes = isNight ? NIGHT_HERO_SCENES : DAY_HERO_SCENES;
+  const [sceneIndex, setSceneIndex] = useState(0);
+
+  useEffect(() => {
+    setSceneIndex(0);
+    const id = window.setInterval(() => {
+      if (document.hidden) return;
+      setSceneIndex((prev) => (prev + 1) % heroScenes.length);
+    }, 8500);
+    return () => window.clearInterval(id);
+  }, [isNight, heroScenes.length]);
 
   return (
     <div className="space-y-6 sm:space-y-8">
       {/* Sanctuary Hero Banner */}
       <section className="relative rounded-3xl overflow-hidden bg-[#10201d] min-h-[300px] sm:min-h-[380px] flex flex-col justify-between p-4 sm:p-8 lg:p-10 text-white">
-        <img
-          src={heroImg}
-          alt={isNight ? 'مئذنة مسجد عند الغسق' : 'فناء مسجد مغاربي عند الفجر'}
-          referrerPolicy="no-referrer"
-          decoding="async"
-          className="absolute inset-0 w-full h-full object-cover object-center"
-        />
+        {heroScenes.map((src, idx) => (
+          <img
+            key={src}
+            src={src}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            referrerPolicy="no-referrer"
+            decoding="async"
+            className={`absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none transition-opacity duration-[2200ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
+              idx % 2 === 0 ? 'adhan-ken-burns' : 'adhan-ken-burns-alt'
+            } ${idx === sceneIndex ? 'opacity-100 z-[1]' : 'opacity-0 z-0'}`}
+          />
+        ))}
         <div
-          className="absolute inset-0 bg-gradient-to-t from-[#091311]/92 via-[#0c1a17]/65 to-[#091311]/45"
+          className="absolute inset-0 z-[2] bg-gradient-to-t from-[#091311]/92 via-[#0c1a17]/65 to-[#091311]/45 pointer-events-none"
           aria-hidden="true"
         />
 

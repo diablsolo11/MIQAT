@@ -7,7 +7,7 @@ import {
 } from '../lib/prayerCalc';
 import type { CityLocation } from '../types';
 
-const DUSK_BG = '/src/assets/images/sanctuary_dusk_horizon_1797855853115.jpg';
+const DUSK_BG = '/assets/mosques/mosque_4.jpg';
 
 /** Compute tilt-compensated magnetic/true compass heading (0 = North, 90 = East). */
 function computeCompassHeading(alpha: number, beta: number | null, gamma: number | null): number {
@@ -464,9 +464,12 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
         <div className="relative rounded-3xl overflow-hidden min-h-[210px] sm:min-h-[240px] flex flex-col justify-end p-5 sm:p-7 text-white bg-[#101c22]">
           <img
             src={DUSK_BG}
-            alt="أفق الغسق باتجاه المئذنة"
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            decoding="async"
             referrerPolicy="no-referrer"
-            className="absolute inset-0 w-full h-full object-cover"
+            className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none adhan-ken-burns"
           />
           <div
             className="absolute inset-0 bg-gradient-to-t from-[#091114]/92 via-[#091114]/50 to-transparent"
