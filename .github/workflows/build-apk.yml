@@ -4,6 +4,16 @@ on:
   workflow_dispatch:
   push:
     branches: [main, master]
+    tags: ["v*"]
+    paths-ignore:
+      - "version.json"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   build-apk:
@@ -12,6 +22,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          persist-credentials: true
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -36,10 +48,139 @@ jobs:
           npx cap init "Miqat" "com.miqat.prayer" --web-dir dist
           npx cap add android
 
+      - name: Compute dynamic release metadata
+        id: release_meta
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_REF_NAME: ${{ github.ref_name }}
+          GH_REF_TYPE: ${{ github.ref_type }}
+          GH_RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          python3 - <<'EOF'
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          repo = os.environ.get("GH_REPO", "").strip()
+          ref_name = os.environ.get("GH_REF_NAME", "").strip()
+          ref_type = os.environ.get("GH_REF_TYPE", "branch").strip()
+          run_number_raw = os.environ.get("GH_RUN_NUMBER", "1").strip()
+          run_number = int(run_number_raw) if run_number_raw.isdigit() else 1
+
+          if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", repo):
+              raise SystemExit(f"Invalid repository identifier: {repo!r}")
+
+          # Read previous version.json (if any) to ensure version_code strictly increases
+          prev_code = 0
+          prev_name = "1.0.0"
+          prev_changelog = ""
+          vj_path = Path("version.json")
+          if vj_path.exists():
+              try:
+                  vj = json.loads(vj_path.read_text(encoding="utf-8"))
+                  if isinstance(vj.get("latest_version_code"), int) and vj["latest_version_code"] > 0:
+                      prev_code = vj["latest_version_code"]
+                  if isinstance(vj.get("latest_version_name"), str) and vj["latest_version_name"].strip():
+                      prev_name = vj["latest_version_name"].strip()
+                  if isinstance(vj.get("changelog"), str):
+                      prev_changelog = vj["changelog"].strip()
+              except Exception:
+                  pass
+
+          # Monotonically increasing version code (works for any Android project)
+          next_code = max(run_number, prev_code + 1)
+
+          # Resolve base version name from: Git tag -> src/data/changelog.ts -> package.json -> previous version.json
+          version_name = ""
+          if ref_type == "tag" and ref_name:
+              version_name = ref_name.lstrip("vV").strip()
+
+          if not version_name:
+              cl_ts = Path("src/data/changelog.ts")
+              if cl_ts.exists():
+                  m = re.search(r"APP_VERSION\s*=\s*['\"]([^'\"]+)['\"]", cl_ts.read_text(encoding="utf-8"))
+                  if m:
+                      version_name = m.group(1).strip()
+
+          if not version_name:
+              pkg_json = Path("package.json")
+              if pkg_json.exists():
+                  try:
+                      pv = str(json.loads(pkg_json.read_text(encoding="utf-8")).get("version", "")).strip()
+                      if pv and pv != "0.0.0":
+                          version_name = pv
+                  except Exception:
+                      pass
+
+          if not version_name:
+              version_name = prev_name or f"1.0.{run_number}"
+
+          # Build safe URL/Git tag name
+          safe_ver = re.sub(r"[^A-Za-z0-9._-]", "-", version_name).strip("-") or f"1.0.{run_number}"
+          if ref_type == "tag" and ref_name:
+              release_tag = re.sub(r"[^A-Za-z0-9._-]", "-", ref_name).strip("-")
+          else:
+              release_tag = f"v{safe_ver}-b{run_number}"
+
+          # Build dynamic changelog from src/data/changelog.ts -> latest commit message -> previous changelog
+          changelog_lines = []
+          cl_ts = Path("src/data/changelog.ts")
+          if cl_ts.exists():
+              text = cl_ts.read_text(encoding="utf-8")
+              titles = re.findall(r"title\s*:\s*['\"]([^'\"]+)['\"]", text)
+              for t in titles[:8]:
+                  clean = t.strip()
+                  if clean:
+                      changelog_lines.append(f"• {clean}")
+
+          if not changelog_lines:
+              try:
+                  msg = subprocess.check_output(
+                      ["git", "log", "-1", "--pretty=%s"],
+                      text=True,
+                      encoding="utf-8",
+                  ).strip()
+                  if msg and "[skip ci]" not in msg:
+                      changelog_lines.append(f"• {msg}")
+              except Exception:
+                  pass
+
+          changelog = "\n".join(changelog_lines) if changelog_lines else (prev_changelog or "تحسينات عامة وإصلاحات في الأداء.")
+          version_json_url = f"https://raw.githubusercontent.com/{repo}/main/version.json"
+
+          # Persist computed values for build + release steps
+          meta = {
+              "version_code": next_code,
+              "version_name": version_name,
+              "release_tag": release_tag,
+              "changelog": changelog,
+              "version_json_url": version_json_url,
+              "repo": repo,
+          }
+          Path("/tmp/release_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+          gh_out = Path(os.environ["GITHUB_OUTPUT"])
+          with gh_out.open("a", encoding="utf-8") as f:
+              f.write(f"version_code={next_code}\n")
+              f.write(f"version_name={version_name}\n")
+              f.write(f"release_tag={release_tag}\n")
+              f.write(f"version_json_url={version_json_url}\n")
+          print(f"Prepared release metadata: tag={release_tag} version={version_name} ({next_code})")
+          EOF
+
       - name: Configure Arabic name, safe-area insets, background alarms and permissions
+        env:
+          META_VERSION_CODE: ${{ steps.release_meta.outputs.version_code }}
+          META_VERSION_NAME: ${{ steps.release_meta.outputs.version_name }}
+          META_VERSION_JSON_URL: ${{ steps.release_meta.outputs.version_json_url }}
         run: |
           python3 - <<'EOF'
           from pathlib import Path
+          import json
+          import os
+          import re
           import textwrap
 
           strings_path = Path("android/app/src/main/res/values/strings.xml")
@@ -47,9 +188,49 @@ jobs:
           s = s.replace(">Miqat<", ">ميقات<")
           strings_path.write_text(s, encoding="utf-8")
 
+          # Sync versionCode / versionName and VERSION_JSON_URL from computed release metadata
+          raw_code = os.environ.get("META_VERSION_CODE", "").strip()
+          version_code = int(raw_code) if raw_code.isdigit() and int(raw_code) > 0 else 1
+          version_name = os.environ.get("META_VERSION_NAME", "1.0.0").strip() or "1.0.0"
+          version_json_url = os.environ.get("META_VERSION_JSON_URL", "").strip()
+
+          if not re.match(r"^https://raw\.githubusercontent\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/main/version\.json$", version_json_url):
+              version_json_url = "https://raw.githubusercontent.com/YOUR_USERNAME/YOUR_REPO/main/version.json"
+
+          safe_version_name = version_name.replace('"', "").replace("\\", "")
+          safe_version_url = version_json_url.replace('"', "").replace("\\", "")
+
+          gradle_path = Path("android/app/build.gradle")
+          if gradle_path.exists():
+              g = gradle_path.read_text(encoding="utf-8")
+              g = re.sub(r"versionCode\s+\d+", f"versionCode {version_code}", g, count=1)
+              g = re.sub(
+                  r'versionName\s+"[^"]*"',
+                  f'versionName "{safe_version_name}"\n        buildConfigField "String", "VERSION_JSON_URL", "\\"{safe_version_url}\\""',
+                  g,
+                  count=1,
+              )
+              if "buildFeatures" not in g:
+                  g = re.sub(
+                      r"android\s*\{",
+                      "android {\n    buildFeatures {\n        buildConfig true\n    }",
+                      g,
+                      count=1,
+                  )
+              elif "buildConfig" not in g:
+                  g = re.sub(
+                      r"buildFeatures\s*\{",
+                      "buildFeatures {\n        buildConfig true",
+                      g,
+                      count=1,
+                  )
+              gradle_path.write_text(g, encoding="utf-8")
+
           manifest_path = Path("android/app/src/main/AndroidManifest.xml")
           m = manifest_path.read_text(encoding="utf-8")
           perms = [
+              '    <uses-permission android:name="android.permission.INTERNET" />',
+              '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />',
               '    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
               '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
               '    <uses-permission android:name="android.permission.VIBRATE" />',
@@ -67,6 +248,20 @@ jobs:
           missing = [p for p in perms if p.strip() not in m]
           if missing:
               m = m.replace("</manifest>", "\n".join(missing) + "\n</manifest>")
+
+          if "androidx.core.content.FileProvider" not in m:
+              provider_xml = textwrap.dedent("""\
+                      <provider
+                          android:name="androidx.core.content.FileProvider"
+                          android:authorities="${applicationId}.fileprovider"
+                          android:exported="false"
+                          android:grantUriPermissions="true">
+                          <meta-data
+                              android:name="android.support.FILE_PROVIDER_PATHS"
+                              android:resource="@xml/file_paths" />
+                      </provider>
+              """)
+              m = m.replace("</application>", provider_xml + "\n    </application>")
 
           receivers_xml = textwrap.dedent("""\
                   <activity
@@ -238,6 +433,15 @@ jobs:
                   android:strokeWidth="2"
                   android:pathData="M16.24,7.76l-2.12,6.36l-6.36,2.12l2.12,-6.36z" />
           </vector>
+          """), encoding="utf-8")
+
+          # FileProvider paths (preserves Capacitor external-path and scopes APK updates to cacheDir/updates/)
+          (xml_dir / "file_paths.xml").write_text(textwrap.dedent("""\
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths xmlns:android="http://schemas.android.com/apk/res/android">
+              <external-path name="my_images" path="." />
+              <cache-path name="apk_updates" path="updates/" />
+          </paths>
           """), encoding="utf-8")
 
           # Home-screen widget metadata (4x3 hero mosque prayer card)
@@ -2924,6 +3128,641 @@ jobs:
           }
           """), encoding="utf-8")
 
+          app_updater = pkg_dir / "AppUpdater.java"
+          app_updater_code = textwrap.dedent(r"""
+          package com.miqat.prayer;
+
+          import android.app.Activity;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.graphics.Typeface;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.provider.Settings;
+          import android.util.TypedValue;
+          import android.view.Gravity;
+          import android.view.View;
+          import android.widget.LinearLayout;
+          import android.widget.ProgressBar;
+          import android.widget.TextView;
+          import android.widget.Toast;
+          import androidx.appcompat.app.AlertDialog;
+          import androidx.core.content.FileProvider;
+          import java.io.BufferedInputStream;
+          import java.io.ByteArrayOutputStream;
+          import java.io.File;
+          import java.io.FileInputStream;
+          import java.io.FileOutputStream;
+          import java.io.IOException;
+          import java.io.InputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URI;
+          import java.net.URL;
+          import java.nio.charset.StandardCharsets;
+          import java.util.Locale;
+          import java.util.concurrent.ExecutorService;
+          import java.util.concurrent.Executors;
+          import java.util.concurrent.atomic.AtomicBoolean;
+          import org.json.JSONObject;
+
+          public class AppUpdater {
+              private static final String PREFS_NAME = "miqat_updater_prefs";
+              private static final String KEY_PENDING_INSTALL = "pending_install_after_permission";
+              private static final String KEY_PENDING_VERSION_CODE = "pending_install_version_code";
+              private static final String UPDATES_SUBDIR = "updates";
+              private static final String APK_FILENAME = "miqat-update.apk";
+              private static final String APK_TEMP_FILENAME = "miqat-update.apk.part";
+              private static final int CONNECT_TIMEOUT_MS = 10_000;
+              private static final int READ_TIMEOUT_MS = 20_000;
+              private static final int MAX_REDIRECTS = 6;
+              private static final int MAX_JSON_BYTES = 64 * 1024;
+              private static final long MAX_APK_BYTES = 200L * 1024L * 1024L;
+
+              private final Activity activity;
+              private final ExecutorService executor = Executors.newSingleThreadExecutor();
+              private final AtomicBoolean isBusy = new AtomicBoolean(false);
+              private final AtomicBoolean isCancelled = new AtomicBoolean(false);
+              private boolean hasCheckedOnLaunch = false;
+              private boolean awaitingPermissionInSession = false;
+              private File pendingInstallFile = null;
+              private AlertDialog activeDialog = null;
+
+              public AppUpdater(Activity activity) {
+                  this.activity = activity;
+              }
+
+              public void checkForUpdateOnLaunch() {
+                  if (hasCheckedOnLaunch) return;
+                  hasCheckedOnLaunch = true;
+                  if (resumePendingInstallIfReady()) {
+                      return;
+                  }
+                  checkForUpdate(false);
+              }
+
+              public void checkForUpdate(boolean userInitiated) {
+                  if (!isBusy.compareAndSet(false, true)) {
+                      return;
+                  }
+                  final String versionJsonUrl = BuildConfig.VERSION_JSON_URL;
+                  if (!isTrustedGitHubUrl(versionJsonUrl)) {
+                      isBusy.set(false);
+                      return;
+                  }
+
+                  executor.execute(() -> {
+                      try {
+                          String body = fetchVersionJson(versionJsonUrl);
+                          JSONObject json = new JSONObject(body);
+                          int latestVersionCode = json.optInt("latest_version_code", -1);
+                          String latestVersionName = json.optString("latest_version_name", String.valueOf(latestVersionCode)).trim();
+                          String changelog = json.optString("changelog", "").trim();
+                          String downloadUrl = json.optString("download_url", "").trim();
+
+                          if (latestVersionCode > BuildConfig.VERSION_CODE && isTrustedGitHubUrl(downloadUrl)) {
+                              runOnActivityUi(() -> showUpdateAvailableDialog(
+                                  latestVersionCode,
+                                  latestVersionName,
+                                  changelog,
+                                  downloadUrl
+                              ));
+                          } else {
+                              cleanupCachedApks();
+                              isBusy.set(false);
+                              if (userInitiated) {
+                                  runOnActivityUi(() -> Toast.makeText(
+                                      activity,
+                                      "أنت تستخدم أحدث إصدار من تطبيق ميقات.",
+                                      Toast.LENGTH_SHORT
+                                  ).show());
+                              }
+                          }
+                      } catch (Exception e) {
+                          isBusy.set(false);
+                          if (userInitiated) {
+                              runOnActivityUi(() -> Toast.makeText(
+                                  activity,
+                                  "تعذر التحقق من وجود تحديثات حالياً.",
+                                  Toast.LENGTH_SHORT
+                              ).show());
+                          }
+                      }
+                  });
+              }
+
+              public void onHostResume() {
+                  resumePendingInstallIfReady();
+              }
+
+              public void destroy() {
+                  isCancelled.set(true);
+                  dismissActiveDialog();
+                  executor.shutdownNow();
+              }
+
+              private boolean resumePendingInstallIfReady() {
+                  SharedPreferences prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                  boolean persistedPending = prefs.getBoolean(KEY_PENDING_INSTALL, false);
+                  int persistedVersionCode = prefs.getInt(KEY_PENDING_VERSION_CODE, -1);
+
+                  if (!awaitingPermissionInSession && !persistedPending) {
+                      return false;
+                  }
+
+                  File apkFile = pendingInstallFile != null ? pendingInstallFile : getTargetApkFile();
+                  if (persistedVersionCode > 0 && persistedVersionCode <= BuildConfig.VERSION_CODE) {
+                      clearPendingInstallState();
+                      cleanupCachedApks();
+                      return false;
+                  }
+
+                  if (apkFile == null || !apkFile.exists() || apkFile.length() == 0L) {
+                      clearPendingInstallState();
+                      return false;
+                  }
+
+                  if (canInstallPackages()) {
+                      clearPendingInstallState();
+                      isBusy.set(false);
+                      launchPackageInstaller(apkFile);
+                      return true;
+                  } else if (awaitingPermissionInSession) {
+                      clearPendingInstallState();
+                      isBusy.set(false);
+                      runOnActivityUi(() -> Toast.makeText(
+                          activity,
+                          "لم يتم تفعيل صلاحية التثبيت من هذا المصدر.",
+                          Toast.LENGTH_LONG
+                      ).show());
+                  }
+                  return false;
+              }
+
+              private void showUpdateAvailableDialog(
+                  int latestVersionCode,
+                  String latestVersionName,
+                  String changelog,
+                  String downloadUrl
+              ) {
+                  if (activity.isFinishing() || activity.isDestroyed()) {
+                      isBusy.set(false);
+                      return;
+                  }
+                  dismissActiveDialog();
+
+                  String displayChangelog = changelog.isEmpty()
+                      ? "يتوفر إصدار جديد من تطبيق ميقات يتضمن تحسينات وإصلاحات مهمة."
+                      : changelog;
+
+                  String title = "تحديث جديد متوفر (الإصدار " + latestVersionName + ")";
+
+                  AlertDialog.Builder builder = new AlertDialog.Builder(activity)
+                      .setTitle(title)
+                      .setMessage(displayChangelog)
+                      .setCancelable(true)
+                      .setPositiveButton("تحديث الآن", (dialog, which) -> {
+                          dialog.dismiss();
+                          startDownloadAndInstall(latestVersionCode, latestVersionName, downloadUrl);
+                      })
+                      .setNegativeButton("لاحقاً", (dialog, which) -> {
+                          dialog.dismiss();
+                          isBusy.set(false);
+                      })
+                      .setOnCancelListener(dialog -> isBusy.set(false));
+
+                  activeDialog = builder.create();
+                  activeDialog.show();
+              }
+
+              private void startDownloadAndInstall(
+                  int latestVersionCode,
+                  String latestVersionName,
+                  String downloadUrl
+              ) {
+                  if (activity.isFinishing() || activity.isDestroyed()) {
+                      isBusy.set(false);
+                      return;
+                  }
+                  isCancelled.set(false);
+                  dismissActiveDialog();
+
+                  int padH = dp(24);
+                  int padV = dp(18);
+                  LinearLayout container = new LinearLayout(activity);
+                  container.setOrientation(LinearLayout.VERTICAL);
+                  container.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                  container.setPadding(padH, padV, padH, dp(8));
+
+                  TextView statusLabel = new TextView(activity);
+                  statusLabel.setText("جارٍ تحميل الإصدار " + latestVersionName + "...");
+                  statusLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+                  container.addView(statusLabel);
+
+                  ProgressBar progressBar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
+                  progressBar.setMax(100);
+                  progressBar.setIndeterminate(true);
+                  LinearLayout.LayoutParams pbParams = new LinearLayout.LayoutParams(
+                      LinearLayout.LayoutParams.MATCH_PARENT,
+                      LinearLayout.LayoutParams.WRAP_CONTENT
+                  );
+                  pbParams.topMargin = dp(14);
+                  progressBar.setLayoutParams(pbParams);
+                  container.addView(progressBar);
+
+                  TextView percentView = new TextView(activity);
+                  percentView.setText("0%");
+                  percentView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+                  percentView.setTypeface(Typeface.DEFAULT_BOLD);
+                  percentView.setGravity(Gravity.CENTER_HORIZONTAL);
+                  LinearLayout.LayoutParams pctParams = new LinearLayout.LayoutParams(
+                      LinearLayout.LayoutParams.MATCH_PARENT,
+                      LinearLayout.LayoutParams.WRAP_CONTENT
+                  );
+                  pctParams.topMargin = dp(8);
+                  percentView.setLayoutParams(pctParams);
+                  container.addView(percentView);
+
+                  AlertDialog progressDialog = new AlertDialog.Builder(activity)
+                      .setTitle("تحميل التحديث")
+                      .setView(container)
+                      .setCancelable(false)
+                      .setNegativeButton("إلغاء", (dialog, which) -> {
+                          isCancelled.set(true);
+                          dialog.dismiss();
+                          isBusy.set(false);
+                      })
+                      .create();
+
+                  activeDialog = progressDialog;
+                  progressDialog.show();
+
+                  executor.execute(() -> {
+                      File tempFile = getTempApkFile();
+                      File targetFile = getTargetApkFile();
+                      HttpURLConnection conn = null;
+                      try {
+                          File updatesDir = getUpdatesDir();
+                          if (!updatesDir.exists() && !updatesDir.mkdirs()) {
+                              throw new IOException("Could not create updates cache directory");
+                          }
+                          if (tempFile.exists()) {
+                              tempFile.delete();
+                          }
+
+                          conn = openTrustedConnection(downloadUrl);
+                          long totalBytes = conn.getContentLengthLong();
+                          if (totalBytes > MAX_APK_BYTES) {
+                              throw new IOException("APK exceeds maximum allowed size");
+                          }
+
+                          try (InputStream in = new BufferedInputStream(conn.getInputStream());
+                               FileOutputStream out = new FileOutputStream(tempFile)) {
+                              byte[] buffer = new byte[16 * 1024];
+                              long downloaded = 0L;
+                              int lastPct = -1;
+                              long lastUiUpdateMs = 0L;
+                              int read;
+                              while ((read = in.read(buffer)) != -1) {
+                                  if (isCancelled.get()) {
+                                      tempFile.delete();
+                                      return;
+                                  }
+                                  downloaded += read;
+                                  if (downloaded > MAX_APK_BYTES) {
+                                      throw new IOException("APK download exceeded maximum allowed size");
+                                  }
+                                  out.write(buffer, 0, read);
+
+                                  long now = System.currentTimeMillis();
+                                  if (totalBytes > 0) {
+                                      int pct = (int) Math.min(100L, (downloaded * 100L) / totalBytes);
+                                      if (pct != lastPct && (now - lastUiUpdateMs >= 100L || pct == 100)) {
+                                          lastPct = pct;
+                                          lastUiUpdateMs = now;
+                                          final int fPct = pct;
+                                          final long fDown = downloaded;
+                                          final long fTotal = totalBytes;
+                                          runOnActivityUi(() -> {
+                                              if (progressBar.isIndeterminate()) {
+                                                  progressBar.setIndeterminate(false);
+                                              }
+                                              progressBar.setProgress(fPct);
+                                              percentView.setText(String.format(
+                                                  Locale.US,
+                                                  "%d%%  (%.1f / %.1f MB)",
+                                                  fPct,
+                                                  fDown / (1024.0 * 1024.0),
+                                                  fTotal / (1024.0 * 1024.0)
+                                              ));
+                                          });
+                                      }
+                                  } else if (now - lastUiUpdateMs >= 200L) {
+                                      lastUiUpdateMs = now;
+                                      final long fDown = downloaded;
+                                      runOnActivityUi(() -> percentView.setText(String.format(
+                                          Locale.US,
+                                          "%.1f MB",
+                                          fDown / (1024.0 * 1024.0)
+                                      )));
+                                  }
+                              }
+                              out.flush();
+                          }
+
+                          if (isCancelled.get()) {
+                              tempFile.delete();
+                              return;
+                          }
+
+                          if (!isValidApkZipHeader(tempFile)) {
+                              tempFile.delete();
+                              throw new IOException("Downloaded file is not a valid APK package");
+                          }
+
+                          if (targetFile.exists()) {
+                              targetFile.delete();
+                          }
+                          if (!tempFile.renameTo(targetFile)) {
+                              tempFile.delete();
+                              throw new IOException("Failed to finalize downloaded APK");
+                          }
+
+                          runOnActivityUi(() -> {
+                              dismissActiveDialog();
+                              installApkWithPermissionCheck(targetFile, latestVersionCode);
+                          });
+                      } catch (Exception e) {
+                          if (tempFile != null && tempFile.exists()) {
+                              tempFile.delete();
+                          }
+                          isBusy.set(false);
+                          if (!isCancelled.get()) {
+                              runOnActivityUi(() -> {
+                                  dismissActiveDialog();
+                                  Toast.makeText(
+                                      activity,
+                                      "تعذر تحميل التحديث. تحقق من الاتصال بالإنترنت ثم أعد المحاولة.",
+                                      Toast.LENGTH_LONG
+                                  ).show();
+                              });
+                          }
+                      } finally {
+                          if (conn != null) {
+                              conn.disconnect();
+                          }
+                      }
+                  });
+              }
+
+              private void installApkWithPermissionCheck(File apkFile, int latestVersionCode) {
+                  if (canInstallPackages()) {
+                      clearPendingInstallState();
+                      isBusy.set(false);
+                      launchPackageInstaller(apkFile);
+                      return;
+                  }
+
+                  pendingInstallFile = apkFile;
+                  awaitingPermissionInSession = true;
+                  activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                      .edit()
+                      .putBoolean(KEY_PENDING_INSTALL, true)
+                      .putInt(KEY_PENDING_VERSION_CODE, latestVersionCode)
+                      .apply();
+
+                  dismissActiveDialog();
+                  activeDialog = new AlertDialog.Builder(activity)
+                      .setTitle("صلاحية التثبيت مطلوبة")
+                      .setMessage("لإتمام تثبيت التحديث داخل التطبيق، يرجى تفعيل خيار «السماح من هذا المصدر» لتطبيق ميقات ثم العودة.")
+                      .setCancelable(true)
+                      .setPositiveButton("فتح الإعدادات", (dialog, which) -> {
+                          dialog.dismiss();
+                          openUnknownSourcesSettings();
+                      })
+                      .setNegativeButton("إلغاء", (dialog, which) -> {
+                          dialog.dismiss();
+                          clearPendingInstallState();
+                          isBusy.set(false);
+                      })
+                      .setOnCancelListener(dialog -> {
+                          clearPendingInstallState();
+                          isBusy.set(false);
+                      })
+                      .create();
+                  activeDialog.show();
+              }
+
+              private void openUnknownSourcesSettings() {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      try {
+                          Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);
+                          intent.setData(Uri.parse("package:" + activity.getPackageName()));
+                          if (intent.resolveActivity(activity.getPackageManager()) != null) {
+                              activity.startActivity(intent);
+                              return;
+                          }
+                      } catch (Exception ignored) {
+                      }
+                  }
+                  try {
+                      activity.startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS));
+                  } catch (Exception e) {
+                      clearPendingInstallState();
+                      isBusy.set(false);
+                      Toast.makeText(activity, "يرجى تفعيل صلاحية تثبيت التطبيقات من الإعدادات.", Toast.LENGTH_LONG).show();
+                  }
+              }
+
+              private void launchPackageInstaller(File apkFile) {
+                  try {
+                      Uri apkUri = FileProvider.getUriForFile(
+                          activity,
+                          BuildConfig.APPLICATION_ID + ".fileprovider",
+                          apkFile
+                      );
+                      Intent installIntent = new Intent(Intent.ACTION_VIEW);
+                      installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                      installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                      installIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                      activity.startActivity(installIntent);
+                  } catch (Exception e) {
+                      Toast.makeText(
+                          activity,
+                          "تعذر فتح مثبت النظام للتحديث.",
+                          Toast.LENGTH_LONG
+                      ).show();
+                  }
+              }
+
+              private boolean canInstallPackages() {
+                  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                      return true;
+                  }
+                  try {
+                      return activity.getPackageManager().canRequestPackageInstalls();
+                  } catch (Exception e) {
+                      return false;
+                  }
+              }
+
+              private void clearPendingInstallState() {
+                  awaitingPermissionInSession = false;
+                  pendingInstallFile = null;
+                  activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                      .edit()
+                      .remove(KEY_PENDING_INSTALL)
+                      .remove(KEY_PENDING_VERSION_CODE)
+                      .apply();
+              }
+
+              private String fetchVersionJson(String urlStr) throws IOException {
+                  HttpURLConnection conn = openTrustedConnection(urlStr);
+                  try (InputStream in = new BufferedInputStream(conn.getInputStream());
+                       ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+                      byte[] buf = new byte[4096];
+                      int total = 0;
+                      int n;
+                      while ((n = in.read(buf)) != -1) {
+                          total += n;
+                          if (total > MAX_JSON_BYTES) {
+                              throw new IOException("version.json exceeds size limit");
+                          }
+                          baos.write(buf, 0, n);
+                      }
+                      return new String(baos.toByteArray(), StandardCharsets.UTF_8);
+                  } finally {
+                      conn.disconnect();
+                  }
+              }
+
+              private HttpURLConnection openTrustedConnection(String initialUrl) throws IOException {
+                  String currentUrl = initialUrl;
+                  for (int hops = 0; hops <= MAX_REDIRECTS; hops++) {
+                      if (!isTrustedGitHubUrl(currentUrl)) {
+                          throw new IOException("Untrusted update host blocked");
+                      }
+                      HttpURLConnection conn = (HttpURLConnection) new URL(currentUrl).openConnection();
+                      conn.setInstanceFollowRedirects(false);
+                      conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+                      conn.setReadTimeout(READ_TIMEOUT_MS);
+                      conn.setRequestMethod("GET");
+                      conn.setRequestProperty("Cache-Control", "no-cache");
+                      conn.setRequestProperty("Pragma", "no-cache");
+                      conn.setRequestProperty("User-Agent", "Miqat-Android/" + BuildConfig.VERSION_NAME);
+
+                      int status = conn.getResponseCode();
+                      if (status == HttpURLConnection.HTTP_MOVED_PERM
+                          || status == HttpURLConnection.HTTP_MOVED_TEMP
+                          || status == HttpURLConnection.HTTP_SEE_OTHER
+                          || status == 307
+                          || status == 308) {
+                          String location = conn.getHeaderField("Location");
+                          conn.disconnect();
+                          if (location == null || location.trim().isEmpty()) {
+                              throw new IOException("Empty redirect location");
+                          }
+                          currentUrl = new URL(new URL(currentUrl), location.trim()).toString();
+                          continue;
+                      }
+                      if (status != HttpURLConnection.HTTP_OK) {
+                          conn.disconnect();
+                          throw new IOException("Unexpected HTTP status: " + status);
+                      }
+                      return conn;
+                  }
+                  throw new IOException("Too many redirects");
+              }
+
+              private static boolean isTrustedGitHubUrl(String urlStr) {
+                  if (urlStr == null || urlStr.trim().isEmpty()) return false;
+                  try {
+                      URI uri = new URI(urlStr.trim());
+                      String scheme = uri.getScheme();
+                      String host = uri.getHost();
+                      if (scheme == null || !"https".equalsIgnoreCase(scheme) || host == null) {
+                          return false;
+                      }
+                      String lower = host.toLowerCase(Locale.US);
+                      return lower.equals("github.com")
+                          || lower.equals("raw.githubusercontent.com")
+                          || lower.equals("objects.githubusercontent.com")
+                          || lower.equals("release-assets.githubusercontent.com")
+                          || lower.equals("codeload.github.com")
+                          || lower.endsWith(".githubusercontent.com");
+                  } catch (Exception e) {
+                      return false;
+                  }
+              }
+
+              private static boolean isValidApkZipHeader(File file) {
+                  if (file == null || !file.exists() || file.length() < 4) return false;
+                  byte[] magic = new byte[4];
+                  try (FileInputStream fis = new FileInputStream(file)) {
+                      int read = fis.read(magic);
+                      return read == 4
+                          && magic[0] == 0x50
+                          && magic[1] == 0x4B
+                          && magic[2] == 0x03
+                          && magic[3] == 0x04;
+                  } catch (Exception e) {
+                      return false;
+                  }
+              }
+
+              private File getUpdatesDir() {
+                  return new File(activity.getCacheDir(), UPDATES_SUBDIR);
+              }
+
+              private File getTargetApkFile() {
+                  return new File(getUpdatesDir(), APK_FILENAME);
+              }
+
+              private File getTempApkFile() {
+                  return new File(getUpdatesDir(), APK_TEMP_FILENAME);
+              }
+
+              private void cleanupCachedApks() {
+                  try {
+                      File temp = getTempApkFile();
+                      if (temp.exists()) temp.delete();
+                      File target = getTargetApkFile();
+                      if (target.exists()) target.delete();
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              private void dismissActiveDialog() {
+                  try {
+                      if (activeDialog != null && activeDialog.isShowing()) {
+                          activeDialog.dismiss();
+                      }
+                  } catch (Exception ignored) {
+                  } finally {
+                      activeDialog = null;
+                  }
+              }
+
+              private void runOnActivityUi(Runnable action) {
+                  if (activity.isFinishing() || activity.isDestroyed()) return;
+                  activity.runOnUiThread(() -> {
+                      if (!activity.isFinishing() && !activity.isDestroyed()) {
+                          action.run();
+                      }
+                  });
+              }
+
+              private int dp(int value) {
+                  return Math.round(TypedValue.applyDimension(
+                      TypedValue.COMPLEX_UNIT_DIP,
+                      value,
+                      activity.getResources().getDisplayMetrics()
+                  ));
+              }
+          }
+          """).lstrip("\n")
+          app_updater.write_text(app_updater_code, encoding="utf-8")
+
           main_activity = pkg_dir / "MainActivity.java"
           java_code = textwrap.dedent("""\
           package com.miqat.prayer;
@@ -2953,6 +3792,7 @@ jobs:
           import com.getcapacitor.BridgeActivity;
 
           public class MainActivity extends BridgeActivity {
+              private AppUpdater appUpdater;
               private void applySystemBarTheme() {
                   int nightMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
                   boolean isDark = nightMode == Configuration.UI_MODE_NIGHT_YES;
@@ -3129,6 +3969,13 @@ jobs:
                           continueOnboardingPermissions();
                       });
                   }
+
+                  @JavascriptInterface
+                  public void checkForUpdate() {
+                      if (appUpdater != null) {
+                          appUpdater.checkForUpdate(true);
+                      }
+                  }
               }
 
               private int onboardingStep = 0;
@@ -3248,6 +4095,8 @@ jobs:
                       }
                       getBridge().getWebView().addJavascriptInterface(new MiqatNativeInterface(), "MiqatNative");
                   }
+                  appUpdater = new AppUpdater(this);
+                  appUpdater.checkForUpdateOnLaunch();
               }
 
               @Override
@@ -3298,6 +4147,9 @@ jobs:
                       } else {
                           continueOnboardingPermissions();
                       }
+                  }
+                  if (appUpdater != null) {
+                      appUpdater.onHostResume();
                   }
               }
 
@@ -3354,6 +4206,14 @@ jobs:
                   super.onConfigurationChanged(newConfig);
                   applySystemBarTheme();
               }
+
+              @Override
+              public void onDestroy() {
+                  if (appUpdater != null) {
+                      appUpdater.destroy();
+                  }
+                  super.onDestroy();
+              }
           }
           """)
           main_activity.write_text(java_code, encoding="utf-8")
@@ -3409,8 +4269,89 @@ jobs:
         if: always()
         run: rm -f android/app/release.keystore
 
-      - name: Upload APK
+      - name: Prepare APK asset metadata for release
+        id: apk_asset
+        run: |
+          python3 - <<'EOF'
+          import json
+          import os
+          from pathlib import Path
+
+          apks = sorted(Path("apk-output").glob("*.apk"))
+          if not apks:
+              raise SystemExit("No APK found in apk-output/")
+          apk_file = apks[0]
+
+          meta = json.loads(Path("/tmp/release_meta.json").read_text(encoding="utf-8"))
+          repo = meta["repo"]
+          release_tag = meta["release_tag"]
+          download_url = f"https://github.com/{repo}/releases/download/{release_tag}/{apk_file.name}"
+
+          version_payload = {
+              "latest_version_code": meta["version_code"],
+              "latest_version_name": meta["version_name"],
+              "changelog": meta["changelog"],
+              "download_url": download_url,
+          }
+          Path("/tmp/version.next.json").write_text(
+              json.dumps(version_payload, ensure_ascii=False, indent=2) + "\n",
+              encoding="utf-8",
+          )
+          Path("/tmp/release_notes.md").write_text(
+              f"## الإصدار {meta['version_name']} ({meta['version_code']})\n\n{meta['changelog']}\n",
+              encoding="utf-8",
+          )
+
+          gh_out = Path(os.environ["GITHUB_OUTPUT"])
+          with gh_out.open("a", encoding="utf-8") as f:
+              f.write(f"apk_path={apk_file.as_posix()}\n")
+              f.write(f"apk_name={apk_file.name}\n")
+              f.write(f"download_url={download_url}\n")
+          print(f"Prepared release asset: {apk_file.name} -> {download_url}")
+          EOF
+
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: miqat-apk
           path: apk-output/*.apk
+
+      - name: Publish GitHub Release with APK
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.release_meta.outputs.release_tag }}
+          name: "Release ${{ steps.release_meta.outputs.version_name }} (${{ steps.release_meta.outputs.version_code }})"
+          body_path: /tmp/release_notes.md
+          files: ${{ steps.apk_asset.outputs.apk_path }}
+          make_latest: "true"
+          generate_release_notes: false
+
+      - name: Update version.json and push to main
+        env:
+          META_VERSION_NAME: ${{ steps.release_meta.outputs.version_name }}
+          META_VERSION_CODE: ${{ steps.release_meta.outputs.version_code }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          # Always switch cleanly to latest main (works on branch pushes, tag pushes, and dirty build trees)
+          git fetch origin main --depth=20
+          git checkout -f -B main origin/main
+
+          cp /tmp/version.next.json version.json
+          git add version.json
+
+          if git diff --cached --quiet; then
+            echo "version.json is already up to date."
+            exit 0
+          fi
+
+          git commit -m "chore(release): update version.json to ${META_VERSION_NAME} (${META_VERSION_CODE}) [skip ci]"
+          if ! git push origin HEAD:main; then
+            git fetch origin main --depth=20
+            git rebase origin/main
+            git push origin HEAD:main
+          fi
+
