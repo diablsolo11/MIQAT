@@ -1,4 +1,4 @@
-import { BatteryCharging, BellRing, MapPin, ShieldAlert } from 'lucide-react';
+import { BatteryCharging, BellRing, Layers, MapPin, ShieldAlert } from 'lucide-react';
 
 interface PermissionsIntroModalProps {
   open: boolean;
@@ -20,6 +20,11 @@ const PERMISSION_ITEMS = [
     icon: BatteryCharging,
     title: 'تجاوز وضع توفير الطاقة',
     desc: 'حتى لا يقوم النظام بإيقاف الأذان والتنبيهات عند تفعيل توفير البطارية.',
+  },
+  {
+    icon: Layers,
+    title: 'الظهور فوق التطبيقات وشاشة القفل',
+    desc: 'لفتح شاشة الأذان بملء الشاشة تلقائياً عند دخول الوقت سواء كانت الشاشة مقفلة أو كنت داخل تطبيق آخر.',
   },
   {
     icon: ShieldAlert,

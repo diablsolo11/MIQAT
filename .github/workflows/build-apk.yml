@@ -257,6 +257,7 @@ jobs:
               '    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />',
               '    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />',
               '    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />',
+              '    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />',
           ]
           missing = [p for p in perms if p.strip() not in m]
           if missing:
@@ -1250,6 +1251,7 @@ jobs:
           (pkg_dir / "AlarmPlaybackService.java").write_text(textwrap.dedent("""\
           package com.miqat.prayer;
 
+          import android.app.KeyguardManager;
           import android.app.Notification;
           import android.app.NotificationManager;
           import android.app.Service;
@@ -1268,6 +1270,7 @@ jobs:
           import android.os.IBinder;
           import android.os.Looper;
           import android.os.PowerManager;
+          import android.provider.Settings;
           import java.io.File;
           import java.io.FileOutputStream;
           import java.io.InputStream;
@@ -1278,6 +1281,11 @@ jobs:
               public static volatile String activePhase = "adhan";
               public static volatile long activeStartMs = 0L;
               public static volatile int activeDurationMs = 0;
+              private static volatile boolean backDismissedThisSession = false;
+
+              public static void markBackDismissed() {
+                  backDismissedThisSession = true;
+              }
 
               private final Handler silentHandler = new Handler(Looper.getMainLooper());
               private Runnable silentStepRunnable;
@@ -1753,6 +1761,7 @@ jobs:
                   String initialPhase = isFajrAlarm ? "fajr_alarm" : (isIqamah ? "iqamah" : "adhan");
                   String chainedDuaAsset = (isIqamah || isFajrAlarm) ? null : duaAsset;
 
+                  backDismissedThisSession = false;
                   Intent fullScreenIntent = null;
                   if (isAdhan && !previewOnly) {
                       fullScreenIntent = new Intent(this, AdhanActivity.class);
@@ -1760,6 +1769,7 @@ jobs:
                           Intent.FLAG_ACTIVITY_NEW_TASK |
                           Intent.FLAG_ACTIVITY_CLEAR_TOP |
                           Intent.FLAG_ACTIVITY_SINGLE_TOP |
+                          Intent.FLAG_ACTIVITY_REORDER_TO_FRONT |
                           Intent.FLAG_ACTIVITY_NO_USER_ACTION
                       );
                       fullScreenIntent.putExtra("id", activeNotifId);
@@ -1798,6 +1808,18 @@ jobs:
                   }
 
                   if (fullScreenIntent != null) {
+                      final Intent launchIntent = fullScreenIntent;
+                      boolean lockedOrOff = false;
+                      try {
+                          PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
+                          KeyguardManager km = (KeyguardManager) getSystemService(Context.KEYGUARD_SERVICE);
+                          lockedOrOff = (pm != null && !pm.isInteractive()) || (km != null && km.isKeyguardLocked());
+                      } catch (Exception ignored) {
+                      }
+                      final boolean screenLockedOrOff = lockedOrOff;
+                      final boolean canOverlay =
+                          Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this);
+
                       // Explicitly post via NotificationManager as well so Android 10-15 and OEMs (MIUI/OneUI/ColorOS)
                       // immediately dispatch the fullScreenIntent when the screen is OFF or LOCKED.
                       try {
@@ -1807,13 +1829,26 @@ jobs:
                           }
                       } catch (Exception ignored) {
                       }
-                      // Also attempt direct launch for unlocked/foreground or OEM-exempt states
+                      // Launch directly over other open apps (exempt from BAL when SYSTEM_ALERT_WINDOW is granted)
+                      // and also as direct fallback over lock screen on OEM ROMs.
                       try {
-                          startActivity(fullScreenIntent);
+                          startActivity(launchIntent);
                       } catch (Exception ignored) {
                       }
-                      // Safety backlight wake-up AFTER posting fullScreenIntent so we never suppress FSI detection
-                      silentHandler.postDelayed(() -> AlarmReceiver.wakeScreenBriefly(AlarmPlaybackService.this), 350L);
+                      // Safety backlight wake-up & single retry AFTER posting fullScreenIntent if not yet visible
+                      // (and never re-open if user already dismissed full-screen with Back).
+                      silentHandler.postDelayed(() -> {
+                          if (!isPlaying || backDismissedThisSession) return;
+                          if (screenLockedOrOff) {
+                              AlarmReceiver.wakeScreenBriefly(AlarmPlaybackService.this);
+                          }
+                          if (!AdhanActivity.isCurrentlyVisible() && canOverlay) {
+                              try {
+                                  startActivity(launchIntent);
+                              } catch (Exception ignored) {
+                              }
+                          }
+                      }, 320L);
                   }
 
                   if (isFajrAlarm) {
@@ -2223,6 +2258,7 @@ jobs:
                           PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
                       );
                       builder.setFullScreenIntent(fullScreenPi, true);
+                      builder.setContentIntent(fullScreenPi);
                   }
 
                   if (withStopButton) {
@@ -2372,6 +2408,8 @@ jobs:
 
           public class AdhanActivity extends Activity {
               private static WeakReference<AdhanActivity> activeRef = null;
+              private static volatile boolean currentlyVisible = false;
+              private Object backInvokedCallback = null;
 
               private static final String[] MOSQUE_ASSETS = new String[]{
                   "public/assets/mosques/mosque_1.jpg",
@@ -2548,6 +2586,10 @@ jobs:
               private int lastPhraseIdx = -1;
               private int lastBarWidth = -1;
               private String lastPhase = "";
+
+              public static boolean isCurrentlyVisible() {
+                  return currentlyVisible;
+              }
 
               public static void finishActive() {
                   WeakReference<AdhanActivity> ref = activeRef;
@@ -2980,14 +3022,31 @@ jobs:
                   lastPhase = "";
               }
 
+              private void exitFullScreenKeepPlaying() {
+                  // Close full-screen Adhan UI cleanly while leaving AlarmPlaybackService playing in the background
+                  AlarmPlaybackService.markBackDismissed();
+                  finish();
+              }
+
               @Override
               public void onBackPressed() {
-                  // Intentionally locked so user cannot dismiss Adhan accidentally; use the small top stop button
+                  exitFullScreenKeepPlaying();
               }
 
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
+                  if (Build.VERSION.SDK_INT >= 33) {
+                      try {
+                          android.window.OnBackInvokedCallback cb = this::exitFullScreenKeepPlaying;
+                          backInvokedCallback = cb;
+                          getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                              android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,
+                              cb
+                          );
+                      } catch (Exception ignored) {
+                      }
+                  }
                   String initPhase = getIntent() != null ? getIntent().getStringExtra("initialPhase") : null;
                   setVolumeControlStream(
                       "fajr_alarm".equals(initPhase)
@@ -3187,6 +3246,7 @@ jobs:
               @Override
               protected void onResume() {
                   super.onResume();
+                  currentlyVisible = true;
                   activeRef = new WeakReference<>(this);
                   applyLockScreenFlags();
                   uiHandler.removeCallbacks(sceneRotator);
@@ -3197,6 +3257,7 @@ jobs:
 
               @Override
               protected void onPause() {
+                  currentlyVisible = false;
                   uiHandler.removeCallbacks(sceneRotator);
                   uiHandler.removeCallbacks(syncTicker);
                   super.onPause();
@@ -3204,6 +3265,16 @@ jobs:
 
               @Override
               protected void onDestroy() {
+                  currentlyVisible = false;
+                  if (Build.VERSION.SDK_INT >= 33 && backInvokedCallback != null) {
+                      try {
+                          getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
+                              (android.window.OnBackInvokedCallback) backInvokedCallback
+                          );
+                      } catch (Exception ignored) {
+                      }
+                      backInvokedCallback = null;
+                  }
                   uiHandler.removeCallbacksAndMessages(null);
                   if (bitmapA != null && !bitmapA.isRecycled()) {
                       bitmapA.recycle();
@@ -4429,6 +4500,7 @@ jobs:
           public class MainActivity extends BridgeActivity {
               private static final int REQ_PICK_ALARM_RINGTONE = 202;
               private AppUpdater appUpdater;
+              private volatile boolean webAdhanOverlayVisible = false;
               private void applySystemBarTheme() {
                   int nightMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
                   boolean isDark = nightMode == Configuration.UI_MODE_NIGHT_YES;
@@ -4669,6 +4741,44 @@ jobs:
                   }
 
                   @JavascriptInterface
+                  public boolean isOverlayPermissionGranted() {
+                      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true;
+                      try {
+                          return Settings.canDrawOverlays(MainActivity.this);
+                      } catch (Exception e) {
+                          return false;
+                      }
+                  }
+
+                  @JavascriptInterface
+                  public void requestOverlayPermission() {
+                      runOnUiThread(() -> {
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                              try {
+                                  Intent overlay = new Intent(
+                                      Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                      Uri.parse("package:" + getPackageName())
+                                  );
+                                  startActivity(overlay);
+                                  return;
+                              } catch (Exception ignored) {
+                              }
+                          }
+                          try {
+                              Intent appInfo = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                              appInfo.setData(Uri.parse("package:" + getPackageName()));
+                              startActivity(appInfo);
+                          } catch (Exception ignored) {
+                          }
+                      });
+                  }
+
+                  @JavascriptInterface
+                  public void setWebAdhanOverlayVisible(boolean visible) {
+                      webAdhanOverlayVisible = visible;
+                  }
+
+                  @JavascriptInterface
                   public boolean isFullScreenIntentGranted() {
                       if (Build.VERSION.SDK_INT < 34) return true;
                       try {
@@ -4802,8 +4912,25 @@ jobs:
                           }
                       }
                   }
-                  // Step 4: Android 14+ Full-screen intent permission (for lockscreen Adhan/Dua/Iqamah popup)
+                  // Step 4: Draw Over Other Apps permission (so full-screen Adhan appears over any active app)
                   if (onboardingStep <= 4) {
+                      onboardingStep = 5;
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                          try {
+                              if (!Settings.canDrawOverlays(this)) {
+                                  Intent overlay = new Intent(
+                                      Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                      Uri.parse("package:" + getPackageName())
+                                  );
+                                  startActivity(overlay);
+                                  return;
+                              }
+                          } catch (Exception ignored) {
+                          }
+                      }
+                  }
+                  // Step 5: Android 14+ Full-screen intent permission (for lockscreen Adhan/Dua/Iqamah popup)
+                  if (onboardingStep <= 5) {
                       onboardingStep = 0;
                       if (Build.VERSION.SDK_INT >= 34) {
                           try {
@@ -4851,6 +4978,17 @@ jobs:
                       public void handleOnBackPressed() {
                           if (appUpdater != null && appUpdater.isUpdateRequired()) {
                               // Mandatory update banner cannot be dismissed with the Back button
+                              return;
+                          }
+                          if (webAdhanOverlayVisible) {
+                              // Exit full-screen Adhan overlay while keeping audio playing
+                              webAdhanOverlayVisible = false;
+                              if (getBridge() != null && getBridge().getWebView() != null) {
+                                  getBridge().getWebView().evaluateJavascript(
+                                      "window.dispatchEvent(new Event('miqat:dismiss-adhan-overlay'));",
+                                      null
+                                  );
+                              }
                               return;
                           }
                           setEnabled(false);
@@ -4908,7 +5046,7 @@ jobs:
                   super.onResume();
                   AlarmReceiver.repostNextPrayerNotification(this);
                   handleLaunchIntent(getIntent());
-                  if (onboardingStep == 4) {
+                  if (onboardingStep == 4 || onboardingStep == 5) {
                       View decor = getWindow().getDecorView();
                       if (decor != null) {
                           decor.postDelayed(this::continueOnboardingPermissions, 320);

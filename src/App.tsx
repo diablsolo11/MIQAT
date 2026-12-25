@@ -57,6 +57,7 @@ import {
   requestNotificationPermission,
   requestOnboardingPermissions,
   scheduleNativeAlarms,
+  setNativeWebAdhanOverlayVisible,
   startNativeInAppUpdate,
   stopNativePlayback,
   updateNextPrayerNotification,
@@ -297,6 +298,26 @@ export default function App() {
   const [audioNotice, setAudioNotice] = useState<string | null>(null);
   const [activeAdhanBanner, setActiveAdhanBanner] = useState<string | null>(null);
   const [adhanOverlay, setAdhanOverlay] = useState<AdhanOverlayState | null>(null);
+
+  // Sync full-screen overlay visibility to Android MainActivity so pressing the phone's Back button
+  // exits full-screen cleanly while leaving the Adhan audio playing uninterrupted.
+  useEffect(() => {
+    const visible = adhanOverlay !== null;
+    setNativeWebAdhanOverlayVisible(visible);
+    if (!visible) return;
+
+    const dismissOnly = () => setAdhanOverlay(null);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') dismissOnly();
+    };
+    window.addEventListener('miqat:dismiss-adhan-overlay', dismissOnly);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('miqat:dismiss-adhan-overlay', dismissOnly);
+      window.removeEventListener('keydown', onKeyDown);
+      setNativeWebAdhanOverlayVisible(false);
+    };
+  }, [adhanOverlay !== null]);
 
   const [locating, setLocating] = useState(false);
   const [locationNotice, setLocationNotice] = useState<string | null>(null);

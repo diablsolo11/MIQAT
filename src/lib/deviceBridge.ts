@@ -61,6 +61,9 @@ interface MiqatNativeBridge {
   previewFajrAlarm?: (soundSpec: string) => void;
   isFullScreenIntentGranted?: () => boolean;
   requestFullScreenIntentPermission?: () => void;
+  isOverlayPermissionGranted?: () => boolean;
+  requestOverlayPermission?: () => void;
+  setWebAdhanOverlayVisible?: (visible: boolean) => void;
 }
 
 export type NativeUpdateStatus =
@@ -450,6 +453,44 @@ export function isFullScreenIntentGranted(): boolean {
 export function requestFullScreenIntentPermission(): void {
   try {
     window.MiqatNative?.requestFullScreenIntentPermission?.();
+  } catch {
+    // ignore
+  }
+}
+
+/** True when running inside the Android APK with Draw-Over-Other-Apps permission controls. */
+export function hasNativeOverlayControl(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.MiqatNative?.requestOverlayPermission === 'function'
+  );
+}
+
+/** Returns whether Android SYSTEM_ALERT_WINDOW ("Display over other apps") is granted. */
+export function isOverlayPermissionGranted(): boolean {
+  try {
+    if (typeof window.MiqatNative?.isOverlayPermissionGranted === 'function') {
+      return Boolean(window.MiqatNative.isOverlayPermissionGranted());
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+/** Opens Android's "Display over other apps" settings screen for Miqat. */
+export function requestOverlayPermission(): void {
+  try {
+    window.MiqatNative?.requestOverlayPermission?.();
+  } catch {
+    // ignore
+  }
+}
+
+/** Informs native Android MainActivity whether the WebView full-screen Adhan overlay is open (so Back minimizes it cleanly). */
+export function setNativeWebAdhanOverlayVisible(visible: boolean): void {
+  try {
+    window.MiqatNative?.setWebAdhanOverlayVisible?.(visible);
   } catch {
     // ignore
   }

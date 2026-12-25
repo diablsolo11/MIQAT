@@ -3,6 +3,7 @@ import {
   AlarmClock,
   Bell,
   Clock,
+  Layers,
   Maximize2,
   Music2,
   RefreshCw,
@@ -21,10 +22,13 @@ import {
 import {
   hasNativeAlarmRingtonePicker,
   hasNativeFullScreenControl,
+  hasNativeOverlayControl,
   hasNativeUpdater,
   isFullScreenIntentGranted,
+  isOverlayPermissionGranted,
   pickNativeAlarmRingtone,
   requestFullScreenIntentPermission,
+  requestOverlayPermission,
   triggerNativeUpdateCheck,
 } from '../lib/deviceBridge';
 import { PRAYER_LABELS, PRAYER_ORDER } from '../lib/prayerCalc';
@@ -99,10 +103,16 @@ export function SettingsModal({
   const [fullScreenGranted, setFullScreenGranted] = useState<boolean>(() =>
     isFullScreenIntentGranted()
   );
+  const [overlayGranted, setOverlayGranted] = useState<boolean>(() =>
+    isOverlayPermissionGranted()
+  );
 
   useEffect(() => {
-    if (!open || !hasNativeFullScreenControl()) return;
-    const refresh = () => setFullScreenGranted(isFullScreenIntentGranted());
+    if (!open || (!hasNativeFullScreenControl() && !hasNativeOverlayControl())) return;
+    const refresh = () => {
+      setFullScreenGranted(isFullScreenIntentGranted());
+      setOverlayGranted(isOverlayPermissionGranted());
+    };
     refresh();
     window.addEventListener('focus', refresh);
     document.addEventListener('visibilitychange', refresh);
@@ -957,30 +967,65 @@ export function SettingsModal({
                     );
                   })}
                 </div>
-                {hasNativeFullScreenControl() && (
-                  <div className="pt-3 border-t border-[#eceae4] dark:border-[#202a34] flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-xs font-semibold text-[#16221f] dark:text-[#eef2f0] flex items-center gap-1.5">
-                        <Maximize2 className="w-3.5 h-3.5 text-[#0f5c4d] dark:text-[#66d9be] shrink-0" />
-                        <span>الأذان بملء الشاشة عند إغلاق الهاتف</span>
+                {(hasNativeOverlayControl() || hasNativeFullScreenControl()) && (
+                  <div className="pt-3 border-t border-[#eceae4] dark:border-[#202a34] space-y-3">
+                    {hasNativeOverlayControl() && (
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#16221f] dark:text-[#eef2f0] flex items-center gap-1.5">
+                            <Layers className="w-3.5 h-3.5 text-[#0f5c4d] dark:text-[#66d9be] shrink-0" />
+                            <span>الظهور فوق التطبيقات الأخرى</span>
+                          </div>
+                          <p className="text-[11px] text-[#6d7a75] dark:text-[#8495a1] mt-0.5 leading-relaxed">
+                            {overlayGranted
+                              ? 'مفعّل · تظهر شاشة الأذان بملء الشاشة تلقائياً حتى أثناء استخدام تطبيقات أخرى.'
+                              : 'فعّل هذه الصلاحية لفتح شاشة الأذان تلقائياً فوق أي تطبيق مفتوح وقت الأذان.'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => requestOverlayPermission()}
+                          className={`min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                            overlayGranted
+                              ? 'bg-[#f3f2ed] hover:bg-[#e8e6df] dark:bg-[#1c2630] dark:hover:bg-[#25323f] text-[#16221f] dark:text-[#eef2f0]'
+                              : 'bg-[#0f5c4d] hover:bg-[#0c4b3f] dark:bg-[#22856f] dark:hover:bg-[#1d7360] text-white'
+                          }`}
+                        >
+                          {overlayGranted ? 'إعدادات الظهور' : 'تفعيل الآن'}
+                        </button>
                       </div>
-                      <p className="text-[11px] text-[#6d7a75] dark:text-[#8495a1] mt-0.5 leading-relaxed">
-                        {fullScreenGranted
-                          ? 'مفعّل · تفتح شاشة الأذان تلقائياً فوق شاشة القفل، وللتحقق من صلاحية جهازك اضغط الإعدادات.'
-                          : 'يرجى تفعيل صلاحية «إشعارات ملء الشاشة» لفتح الأذان مباشرة والشاشة مغلقة.'}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => requestFullScreenIntentPermission()}
-                      className={`min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
-                        fullScreenGranted
-                          ? 'bg-[#f3f2ed] hover:bg-[#e8e6df] dark:bg-[#1c2630] dark:hover:bg-[#25323f] text-[#16221f] dark:text-[#eef2f0]'
-                          : 'bg-[#0f5c4d] hover:bg-[#0c4b3f] dark:bg-[#22856f] dark:hover:bg-[#1d7360] text-white'
-                      }`}
-                    >
-                      {fullScreenGranted ? 'إعدادات القفل' : 'تفعيل الآن'}
-                    </button>
+                    )}
+
+                    {hasNativeFullScreenControl() && (
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#16221f] dark:text-[#eef2f0] flex items-center gap-1.5">
+                            <Maximize2 className="w-3.5 h-3.5 text-[#0f5c4d] dark:text-[#66d9be] shrink-0" />
+                            <span>الأذان بملء الشاشة عند قفل الهاتف</span>
+                          </div>
+                          <p className="text-[11px] text-[#6d7a75] dark:text-[#8495a1] mt-0.5 leading-relaxed">
+                            {fullScreenGranted
+                              ? 'مفعّل · تضيء الشاشة وتُفتح واجهة الأذان مباشرة فوق شاشة القفل.'
+                              : 'يرجى تفعيل صلاحية «إشعارات ملء الشاشة» لفتح الأذان مباشرة والشاشة مغلقة.'}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => requestFullScreenIntentPermission()}
+                          className={`min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                            fullScreenGranted
+                              ? 'bg-[#f3f2ed] hover:bg-[#e8e6df] dark:bg-[#1c2630] dark:hover:bg-[#25323f] text-[#16221f] dark:text-[#eef2f0]'
+                              : 'bg-[#0f5c4d] hover:bg-[#0c4b3f] dark:bg-[#22856f] dark:hover:bg-[#1d7360] text-white'
+                          }`}
+                        >
+                          {fullScreenGranted ? 'إعدادات القفل' : 'تفعيل الآن'}
+                        </button>
+                      </div>
+                    )}
+
+                    <p className="text-[11px] text-[#6d7a75] dark:text-[#8495a1] leading-relaxed">
+                      ملاحظة: للخروج من شاشة الأذان الممتلئة مع إبقاء صوت الأذان مشتغلاً، اضغط زر الرجوع في الهاتف فقط.
+                    </p>
                   </div>
                 )}
 
