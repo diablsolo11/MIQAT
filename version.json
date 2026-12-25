@@ -1,6 +1,6 @@
 {
-  "latest_version_code": 20502,
-  "latest_version_name": "2.6.0",
-  "changelog": "• تحديث ذاتي تلقائي داخل التطبيق\n• إشعار بالتحديث حتى عند إغلاق التطبيق\n• التحكم بالصوت عبر صوت الوسائط لجميع الهواتف\n• أذان الفجر الأصلي بـ «الصلاة خير من النوم» وأصوات الإقامة\n• توقيت تلقائي للأذان الأول وخلفيات مساجد جديدة",
-  "download_url": "https://github.com/diablsolo11/MIQAT/releases/download/v2.6.0-b23/miqat-release.apk"
+  "latest_version_code": 20503,
+  "latest_version_name": "2.6.1",
+  "changelog": "• سلاسة أعلى وأداء أسرع على جميع الهواتف\n• تحسين بوصلة القبلة وتوفير البطارية\n• تحسين نافذة اختيار المدينة وجدول الأسبوع\n• زر التحقق اليدوي من التحديثات داخل الإعدادات",
+  "download_url": "https://github.com/diablsolo11/MIQAT/releases/download/v2.6.1-b24/miqat-release.apk"
 }
