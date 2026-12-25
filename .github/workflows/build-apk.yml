@@ -4407,7 +4407,7 @@ jobs:
 
                   @JavascriptInterface
                   public String getUpdateState() {
-                      return appUpdater != null ? appUpdater.getStateJson() : "{\"status\":\"idle\"}";
+                      return appUpdater != null ? appUpdater.getStateJson() : "{\\\"status\\\":\\\"idle\\\"}";
                   }
 
                   @JavascriptInterface
