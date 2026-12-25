@@ -230,6 +230,7 @@ jobs:
           m = manifest_path.read_text(encoding="utf-8")
           perms = [
               '    <uses-permission android:name="android.permission.INTERNET" />',
+              '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />',
               '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />',
               '    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />',
               '    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />',
@@ -302,6 +303,13 @@ jobs:
                           android:name="android.appwidget.provider"
                           android:resource="@xml/miqat_widget_info" />
                   </receiver>
+                  <service
+                      android:name=".UpdateCheckJobService"
+                      android:permission="android.permission.BIND_JOB_SERVICE"
+                      android:exported="false" />
+                  <receiver
+                      android:name=".UpdateCheckReceiver"
+                      android:exported="false" />
           """)
           if '".AlarmReceiver"' not in m:
               m = m.replace("</application>", receivers_xml + "\n    </application>")
@@ -341,6 +349,19 @@ jobs:
                               android:name="android.appwidget.provider"
                               android:resource="@xml/miqat_widget_info" />
                       </receiver>
+                  """)
+              if '".UpdateCheckJobService"' not in m:
+                  extra_xml += textwrap.dedent("""\
+                      <service
+                          android:name=".UpdateCheckJobService"
+                          android:permission="android.permission.BIND_JOB_SERVICE"
+                          android:exported="false" />
+                  """)
+              if '".UpdateCheckReceiver"' not in m:
+                  extra_xml += textwrap.dedent("""\
+                      <receiver
+                          android:name=".UpdateCheckReceiver"
+                          android:exported="false" />
                   """)
               if extra_xml:
                   m = m.replace("</application>", extra_xml + "\n    </application>")
@@ -1219,6 +1240,8 @@ jobs:
           import android.content.pm.ServiceInfo;
           import android.content.res.AssetFileDescriptor;
           import android.media.AudioAttributes;
+          import android.media.AudioFocusRequest;
+          import android.media.AudioManager;
           import android.media.MediaPlayer;
           import android.os.Build;
           import android.os.Handler;
@@ -1240,6 +1263,20 @@ jobs:
               private Runnable silentStepRunnable;
               private Runnable fadeRunnable;
               private MediaPlayer player;
+              private Object audioFocusRequest;
+              private final AudioManager.OnAudioFocusChangeListener focusListener = focusChange -> {
+                  if (player == null || !isPlaying) return;
+                  try {
+                      if (focusChange == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK) {
+                          player.setVolume(0.25f, 0.25f);
+                      } else if (focusChange == AudioManager.AUDIOFOCUS_GAIN) {
+                          player.setVolume(1.0f, 1.0f);
+                      } else if (focusChange == AudioManager.AUDIOFOCUS_LOSS) {
+                          stopAndFinish();
+                      }
+                  } catch (Exception ignored) {
+                  }
+              };
               private PowerManager.WakeLock wakeLock;
               private int activeNotifId = 1001;
 
@@ -1325,8 +1362,42 @@ jobs:
                   }
               }
 
+              private void requestMediaAudioFocus(AudioAttributes attrs) {
+                  try {
+                      AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                      if (am == null) return;
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                          AudioFocusRequest req = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                              .setAudioAttributes(attrs)
+                              .setAcceptsDelayedFocusGain(false)
+                              .setOnAudioFocusChangeListener(focusListener)
+                              .build();
+                          audioFocusRequest = req;
+                          am.requestAudioFocus(req);
+                      } else {
+                          am.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
+                      }
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              private void abandonMediaAudioFocus() {
+                  try {
+                      AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                      if (am == null) return;
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && audioFocusRequest instanceof AudioFocusRequest) {
+                          am.abandonAudioFocusRequest((AudioFocusRequest) audioFocusRequest);
+                          audioFocusRequest = null;
+                      } else {
+                          am.abandonAudioFocus(focusListener);
+                      }
+                  } catch (Exception ignored) {
+                  }
+              }
+
               private void releasePlayer() {
                   cancelFade();
+                  abandonMediaAudioFocus();
                   if (player != null) {
                       try {
                           if (player.isPlaying()) player.stop();
@@ -1367,12 +1438,17 @@ jobs:
                   activePhase = phase;
                   try {
                       MediaPlayer mp = new MediaPlayer();
-                      mp.setAudioAttributes(
-                          new AudioAttributes.Builder()
-                              .setUsage(AudioAttributes.USAGE_ALARM)
-                              .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                              .build()
-                      );
+                      // Always route through MEDIA stream (STREAM_MUSIC) so volume follows the phone's media volume on all brands
+                      AudioAttributes mediaAttrs = new AudioAttributes.Builder()
+                          .setUsage(AudioAttributes.USAGE_MEDIA)
+                          .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                          .build();
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                          mp.setAudioAttributes(mediaAttrs);
+                      } else {
+                          mp.setAudioStreamType(AudioManager.STREAM_MUSIC);
+                      }
+                      requestMediaAudioFocus(mediaAttrs);
                       setPlayerAsset(mp, firstAsset);
                       mp.setOnCompletionListener(p -> {
                           if (secondAsset != null && !secondAsset.isEmpty()) {
@@ -2701,6 +2777,7 @@ jobs:
               @Override
               protected void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
+                  setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
                   applyLockScreenFlags();
                   activeRef = new WeakReference<>(this);
 
@@ -2962,6 +3039,8 @@ jobs:
               public void onReceive(Context context, Intent intent) {
                   AlarmScheduler.rescheduleSaved(context);
                   MiqatWidgetProvider.updateAllWidgets(context);
+                  UpdateNotifier.scheduleBackgroundChecks(context);
+                  UpdateNotifier.repostIfCachedOutdated(context);
               }
           }
           """), encoding="utf-8")
@@ -3128,6 +3207,404 @@ jobs:
           }
           """), encoding="utf-8")
 
+          (pkg_dir / "UpdateNotifier.java").write_text(textwrap.dedent(r"""
+          package com.miqat.prayer;
+
+          import android.app.AlarmManager;
+          import android.app.Notification;
+          import android.app.NotificationChannel;
+          import android.app.NotificationManager;
+          import android.app.PendingIntent;
+          import android.app.job.JobInfo;
+          import android.app.job.JobScheduler;
+          import android.content.ComponentName;
+          import android.content.Context;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.os.Build;
+          import android.os.SystemClock;
+          import java.io.BufferedInputStream;
+          import java.io.ByteArrayOutputStream;
+          import java.io.IOException;
+          import java.io.InputStream;
+          import java.net.HttpURLConnection;
+          import java.net.URI;
+          import java.net.URL;
+          import java.nio.charset.StandardCharsets;
+          import java.util.Locale;
+          import org.json.JSONObject;
+
+          public class UpdateNotifier {
+              public static final String PREFS_NAME = "miqat_updater_prefs";
+              public static final String KEY_LATEST_CODE = "last_known_latest_version_code";
+              public static final String KEY_LATEST_NAME = "last_known_latest_version_name";
+              public static final String KEY_LATEST_CHANGELOG = "last_known_latest_changelog";
+              public static final String KEY_LATEST_URL = "last_known_latest_download_url";
+              public static final String KEY_NOTIFIED_CODE = "last_notified_version_code";
+              public static final String EXTRA_OPEN_UPDATE = "open_update";
+
+              public static final String CHANNEL_ID = "miqat_app_updates";
+              public static final int NOTIF_ID = 9102;
+              private static final int JOB_ID = 9201;
+              private static final int ALARM_REQ_CODE = 9202;
+              private static final long CHECK_INTERVAL_MS = 60L * 60L * 1000L; // 1 hour
+              private static final long ALARM_INTERVAL_MS = 2L * 60L * 60L * 1000L; // 2 hours
+              private static final int CONNECT_TIMEOUT_MS = 10_000;
+              private static final int READ_TIMEOUT_MS = 20_000;
+              private static final int MAX_REDIRECTS = 6;
+              private static final int MAX_JSON_BYTES = 64 * 1024;
+
+              public static final class UpdateInfo {
+                  public final int versionCode;
+                  public final String versionName;
+                  public final String changelog;
+                  public final String downloadUrl;
+
+                  public UpdateInfo(int versionCode, String versionName, String changelog, String downloadUrl) {
+                      this.versionCode = versionCode;
+                      this.versionName = versionName;
+                      this.changelog = changelog;
+                      this.downloadUrl = downloadUrl;
+                  }
+              }
+
+              public static boolean isTrustedGitHubUrl(String urlStr) {
+                  if (urlStr == null || urlStr.trim().isEmpty()) return false;
+                  try {
+                      URI uri = new URI(urlStr.trim());
+                      String scheme = uri.getScheme();
+                      String host = uri.getHost();
+                      if (scheme == null || !"https".equalsIgnoreCase(scheme) || host == null) {
+                          return false;
+                      }
+                      String lower = host.toLowerCase(Locale.US);
+                      return lower.equals("github.com")
+                          || lower.equals("raw.githubusercontent.com")
+                          || lower.equals("objects.githubusercontent.com")
+                          || lower.equals("release-assets.githubusercontent.com")
+                          || lower.equals("codeload.github.com")
+                          || lower.endsWith(".githubusercontent.com");
+                  } catch (Exception e) {
+                      return false;
+                  }
+              }
+
+              public static HttpURLConnection openTrustedConnection(String initialUrl) throws IOException {
+                  String currentUrl = initialUrl;
+                  for (int hops = 0; hops <= MAX_REDIRECTS; hops++) {
+                      if (!isTrustedGitHubUrl(currentUrl)) {
+                          throw new IOException("Untrusted update host blocked");
+                      }
+                      HttpURLConnection conn = (HttpURLConnection) new URL(currentUrl).openConnection();
+                      conn.setInstanceFollowRedirects(false);
+                      conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+                      conn.setReadTimeout(READ_TIMEOUT_MS);
+                      conn.setRequestMethod("GET");
+                      conn.setRequestProperty("Cache-Control", "no-cache");
+                      conn.setRequestProperty("Pragma", "no-cache");
+                      conn.setRequestProperty("User-Agent", "Miqat-Android/" + BuildConfig.VERSION_NAME);
+
+                      int status = conn.getResponseCode();
+                      if (status == HttpURLConnection.HTTP_MOVED_PERM
+                          || status == HttpURLConnection.HTTP_MOVED_TEMP
+                          || status == HttpURLConnection.HTTP_SEE_OTHER
+                          || status == 307
+                          || status == 308) {
+                          String location = conn.getHeaderField("Location");
+                          conn.disconnect();
+                          if (location == null || location.trim().isEmpty()) {
+                              throw new IOException("Empty redirect location");
+                          }
+                          currentUrl = new URL(new URL(currentUrl), location.trim()).toString();
+                          continue;
+                      }
+                      if (status != HttpURLConnection.HTTP_OK) {
+                          conn.disconnect();
+                          throw new IOException("Unexpected HTTP status: " + status);
+                      }
+                      return conn;
+                  }
+                  throw new IOException("Too many redirects");
+              }
+
+              public static String fetchVersionJson(String urlStr) throws IOException {
+                  HttpURLConnection conn = openTrustedConnection(urlStr);
+                  try (InputStream in = new BufferedInputStream(conn.getInputStream());
+                       ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
+                      byte[] buf = new byte[4096];
+                      int total = 0;
+                      int n;
+                      while ((n = in.read(buf)) != -1) {
+                          total += n;
+                          if (total > MAX_JSON_BYTES) {
+                              throw new IOException("version.json exceeds size limit");
+                          }
+                          baos.write(buf, 0, n);
+                      }
+                      return new String(baos.toByteArray(), StandardCharsets.UTF_8);
+                  } finally {
+                      conn.disconnect();
+                  }
+              }
+
+              public static UpdateInfo parseUpdateJson(String body) {
+                  try {
+                      JSONObject json = new JSONObject(body);
+                      int latestCode = json.optInt("latest_version_code", -1);
+                      String latestName = json.optString("latest_version_name", String.valueOf(latestCode)).trim();
+                      String changelog = json.optString("changelog", "").trim();
+                      String downloadUrl = json.optString("download_url", "").trim();
+                      if (latestCode > BuildConfig.VERSION_CODE && isTrustedGitHubUrl(downloadUrl)) {
+                          return new UpdateInfo(latestCode, latestName, changelog, downloadUrl);
+                      }
+                  } catch (Exception ignored) {
+                  }
+                  return null;
+              }
+
+              public static void saveUpdateInfo(Context context, UpdateInfo info) {
+                  context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                      .edit()
+                      .putInt(KEY_LATEST_CODE, info.versionCode)
+                      .putString(KEY_LATEST_NAME, info.versionName)
+                      .putString(KEY_LATEST_CHANGELOG, info.changelog)
+                      .putString(KEY_LATEST_URL, info.downloadUrl)
+                      .apply();
+              }
+
+              public static UpdateInfo getSavedUpdateInfo(Context context) {
+                  SharedPreferences prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                  int code = prefs.getInt(KEY_LATEST_CODE, -1);
+                  String name = prefs.getString(KEY_LATEST_NAME, "");
+                  String changelog = prefs.getString(KEY_LATEST_CHANGELOG, "");
+                  String url = prefs.getString(KEY_LATEST_URL, "");
+                  if (code > BuildConfig.VERSION_CODE && isTrustedGitHubUrl(url)) {
+                      return new UpdateInfo(code, name != null && !name.isEmpty() ? name : String.valueOf(code), changelog != null ? changelog : "", url);
+                  }
+                  if (code > 0 && code <= BuildConfig.VERSION_CODE) {
+                      clearSavedUpdateInfo(context);
+                  }
+                  return null;
+              }
+
+              public static void clearSavedUpdateInfo(Context context) {
+                  context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                      .edit()
+                      .remove(KEY_LATEST_CODE)
+                      .remove(KEY_LATEST_NAME)
+                      .remove(KEY_LATEST_CHANGELOG)
+                      .remove(KEY_LATEST_URL)
+                      .remove(KEY_NOTIFIED_CODE)
+                      .apply();
+                  cancelNotification(context);
+              }
+
+              public static void ensureChannel(NotificationManager nm) {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && nm != null) {
+                      NotificationChannel ch = nm.getNotificationChannel(CHANNEL_ID);
+                      if (ch == null) {
+                          ch = new NotificationChannel(
+                              CHANNEL_ID,
+                              "تحديثات تطبيق ميقات",
+                              NotificationManager.IMPORTANCE_HIGH
+                          );
+                          ch.setDescription("إشعارات توفر إصدارات جديدة من تطبيق ميقات");
+                          ch.enableVibration(true);
+                          ch.setShowBadge(true);
+                          ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+                          nm.createNotificationChannel(ch);
+                      }
+                  }
+              }
+
+              public static void showUpdateNotification(Context context, UpdateInfo info) {
+                  if (info == null || info.versionCode <= BuildConfig.VERSION_CODE) return;
+                  try {
+                      NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+                      if (nm == null) return;
+                      ensureChannel(nm);
+
+                      Intent openIntent = new Intent(context, MainActivity.class);
+                      openIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                      openIntent.putExtra(EXTRA_OPEN_UPDATE, true);
+                      int piFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                          piFlags |= PendingIntent.FLAG_IMMUTABLE;
+                      }
+                      PendingIntent pi = PendingIntent.getActivity(context, NOTIF_ID, openIntent, piFlags);
+
+                      String title = "يتوفر تحديث جديد لتطبيق ميقات";
+                      String shortText = "الإصدار " + info.versionName + " جاهز الآن — اضغط للتحديث.";
+                      String expanded = info.changelog != null && !info.changelog.trim().isEmpty()
+                          ? shortText + "\n" + info.changelog.trim()
+                          : shortText;
+
+                      Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                          ? new Notification.Builder(context, CHANNEL_ID)
+                          : new Notification.Builder(context).setPriority(Notification.PRIORITY_HIGH);
+
+                      builder
+                          .setSmallIcon(R.drawable.ic_stat_miqat)
+                          .setContentTitle(title)
+                          .setContentText(shortText)
+                          .setStyle(new Notification.BigTextStyle().bigText(expanded))
+                          .setContentIntent(pi)
+                          .setAutoCancel(false)
+                          .setOngoing(false)
+                          .setOnlyAlertOnce(true)
+                          .setVisibility(Notification.VISIBILITY_PUBLIC);
+
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                          builder.addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, "تحديث الآن", pi).build());
+                      } else {
+                          builder.addAction(R.drawable.ic_stat_miqat, "تحديث الآن", pi);
+                      }
+
+                      nm.notify(NOTIF_ID, builder.build());
+                      context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                          .edit()
+                          .putInt(KEY_NOTIFIED_CODE, info.versionCode)
+                          .apply();
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              public static void cancelNotification(Context context) {
+                  try {
+                      NotificationManager nm = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+                      if (nm != null) nm.cancel(NOTIF_ID);
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              public static void repostIfCachedOutdated(Context context) {
+                  UpdateInfo saved = getSavedUpdateInfo(context);
+                  if (saved != null) {
+                      showUpdateNotification(context, saved);
+                  } else {
+                      cancelNotification(context);
+                  }
+              }
+
+              /** Runs synchronously on a background thread (used by JobService & BroadcastReceiver). */
+              public static boolean checkAndNotifyBlocking(Context context) {
+                  final String url = BuildConfig.VERSION_JSON_URL;
+                  if (!isTrustedGitHubUrl(url)) {
+                      return false;
+                  }
+                  try {
+                      String body = fetchVersionJson(url);
+                      UpdateInfo info = parseUpdateJson(body);
+                      if (info != null) {
+                          saveUpdateInfo(context, info);
+                          showUpdateNotification(context, info);
+                      } else {
+                          clearSavedUpdateInfo(context);
+                      }
+                      return true;
+                  } catch (Exception e) {
+                      repostIfCachedOutdated(context);
+                      return false;
+                  }
+              }
+
+              /** Schedules periodic background checks via both JobScheduler (persisted across reboot) and AlarmManager fallback for aggressive OEMs. */
+              public static void scheduleBackgroundChecks(Context context) {
+                  try {
+                      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                          JobScheduler js = (JobScheduler) context.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+                          if (js != null) {
+                              ComponentName cn = new ComponentName(context, UpdateCheckJobService.class);
+                              JobInfo.Builder jb = new JobInfo.Builder(JOB_ID, cn)
+                                  .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                                  .setPersisted(true);
+                              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                                  jb.setPeriodic(CHECK_INTERVAL_MS, 15L * 60L * 1000L);
+                              } else {
+                                  jb.setPeriodic(CHECK_INTERVAL_MS);
+                              }
+                              js.schedule(jb.build());
+                          }
+                      }
+                  } catch (Exception ignored) {
+                  }
+
+                  try {
+                      AlarmManager am = (AlarmManager) context.getSystemService(Context.ALARM_SERVICE);
+                      if (am != null) {
+                          Intent intent = new Intent(context, UpdateCheckReceiver.class);
+                          int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                              flags |= PendingIntent.FLAG_IMMUTABLE;
+                          }
+                          PendingIntent pi = PendingIntent.getBroadcast(context, ALARM_REQ_CODE, intent, flags);
+                          long firstTrigger = SystemClock.elapsedRealtime() + 30L * 60L * 1000L;
+                          am.setInexactRepeating(AlarmManager.ELAPSED_REALTIME_WAKEUP, firstTrigger, ALARM_INTERVAL_MS, pi);
+                      }
+                  } catch (Exception ignored) {
+                  }
+              }
+          }
+          """).lstrip("\n"), encoding="utf-8")
+
+          (pkg_dir / "UpdateCheckJobService.java").write_text(textwrap.dedent(r"""
+          package com.miqat.prayer;
+
+          import android.app.job.JobParameters;
+          import android.app.job.JobService;
+          import java.util.concurrent.ExecutorService;
+          import java.util.concurrent.Executors;
+
+          public class UpdateCheckJobService extends JobService {
+              private final ExecutorService executor = Executors.newSingleThreadExecutor();
+
+              @Override
+              public boolean onStartJob(JobParameters params) {
+                  final android.content.Context appCtx = getApplicationContext();
+                  executor.execute(() -> {
+                      boolean ok = UpdateNotifier.checkAndNotifyBlocking(appCtx);
+                      jobFinished(params, !ok);
+                  });
+                  return true;
+              }
+
+              @Override
+              public boolean onStopJob(JobParameters params) {
+                  return true;
+              }
+
+              @Override
+              public void onDestroy() {
+                  executor.shutdownNow();
+                  super.onDestroy();
+              }
+          }
+          """).lstrip("\n"), encoding="utf-8")
+
+          (pkg_dir / "UpdateCheckReceiver.java").write_text(textwrap.dedent(r"""
+          package com.miqat.prayer;
+
+          import android.content.BroadcastReceiver;
+          import android.content.Context;
+          import android.content.Intent;
+          import java.util.concurrent.Executors;
+
+          public class UpdateCheckReceiver extends BroadcastReceiver {
+              @Override
+              public void onReceive(Context context, Intent intent) {
+                  final PendingResult pending = goAsync();
+                  final Context appCtx = context.getApplicationContext();
+                  Executors.newSingleThreadExecutor().execute(() -> {
+                      try {
+                          UpdateNotifier.checkAndNotifyBlocking(appCtx);
+                      } finally {
+                          pending.finish();
+                      }
+                  });
+              }
+          }
+          """).lstrip("\n"), encoding="utf-8")
+
           app_updater = pkg_dir / "AppUpdater.java"
           app_updater_code = textwrap.dedent(r"""
           package com.miqat.prayer;
@@ -3142,6 +3619,7 @@ jobs:
           import android.provider.Settings;
           import android.util.TypedValue;
           import android.view.Gravity;
+          import android.view.KeyEvent;
           import android.view.View;
           import android.widget.LinearLayout;
           import android.widget.ProgressBar;
@@ -3150,96 +3628,107 @@ jobs:
           import androidx.appcompat.app.AlertDialog;
           import androidx.core.content.FileProvider;
           import java.io.BufferedInputStream;
-          import java.io.ByteArrayOutputStream;
           import java.io.File;
           import java.io.FileInputStream;
           import java.io.FileOutputStream;
           import java.io.IOException;
           import java.io.InputStream;
           import java.net.HttpURLConnection;
-          import java.net.URI;
-          import java.net.URL;
-          import java.nio.charset.StandardCharsets;
           import java.util.Locale;
           import java.util.concurrent.ExecutorService;
           import java.util.concurrent.Executors;
           import java.util.concurrent.atomic.AtomicBoolean;
-          import org.json.JSONObject;
 
           public class AppUpdater {
-              private static final String PREFS_NAME = "miqat_updater_prefs";
               private static final String KEY_PENDING_INSTALL = "pending_install_after_permission";
               private static final String KEY_PENDING_VERSION_CODE = "pending_install_version_code";
               private static final String UPDATES_SUBDIR = "updates";
               private static final String APK_FILENAME = "miqat-update.apk";
               private static final String APK_TEMP_FILENAME = "miqat-update.apk.part";
-              private static final int CONNECT_TIMEOUT_MS = 10_000;
-              private static final int READ_TIMEOUT_MS = 20_000;
-              private static final int MAX_REDIRECTS = 6;
-              private static final int MAX_JSON_BYTES = 64 * 1024;
               private static final long MAX_APK_BYTES = 200L * 1024L * 1024L;
 
               private final Activity activity;
               private final ExecutorService executor = Executors.newSingleThreadExecutor();
-              private final AtomicBoolean isBusy = new AtomicBoolean(false);
+              private final AtomicBoolean isChecking = new AtomicBoolean(false);
+              private final AtomicBoolean isDownloading = new AtomicBoolean(false);
               private final AtomicBoolean isCancelled = new AtomicBoolean(false);
-              private boolean hasCheckedOnLaunch = false;
               private boolean awaitingPermissionInSession = false;
               private File pendingInstallFile = null;
               private AlertDialog activeDialog = null;
+              private String activeDialogKind = ""; // "prompt" | "progress" | "permission"
+              private UpdateNotifier.UpdateInfo currentUpdateInfo = null;
 
               public AppUpdater(Activity activity) {
                   this.activity = activity;
               }
 
               public void checkForUpdateOnLaunch() {
-                  if (hasCheckedOnLaunch) return;
-                  hasCheckedOnLaunch = true;
+                  UpdateNotifier.scheduleBackgroundChecks(activity);
+                  enforceUpdateOrCheck(false);
+              }
+
+              public void onHostResume() {
                   if (resumePendingInstallIfReady()) {
                       return;
                   }
-                  checkForUpdate(false);
+                  enforceUpdateOrCheck(false);
               }
 
               public void checkForUpdate(boolean userInitiated) {
-                  if (!isBusy.compareAndSet(false, true)) {
+                  enforceUpdateOrCheck(userInitiated);
+              }
+
+              private void enforceUpdateOrCheck(boolean userInitiated) {
+                  // 1. If we already know a newer update exists, show the mandatory banner immediately on every entry/resume
+                  UpdateNotifier.UpdateInfo saved = UpdateNotifier.getSavedUpdateInfo(activity);
+                  if (saved != null) {
+                      currentUpdateInfo = saved;
+                      UpdateNotifier.showUpdateNotification(activity, saved);
+                      if (!isDownloading.get() && !"progress".equals(activeDialogKind) && !"permission".equals(activeDialogKind)) {
+                          runOnActivityUi(() -> showMandatoryUpdateDialog(saved));
+                      }
+                  }
+
+                  // 2. Always refresh from GitHub in the background
+                  if (!isChecking.compareAndSet(false, true)) {
                       return;
                   }
                   final String versionJsonUrl = BuildConfig.VERSION_JSON_URL;
-                  if (!isTrustedGitHubUrl(versionJsonUrl)) {
-                      isBusy.set(false);
+                  if (!UpdateNotifier.isTrustedGitHubUrl(versionJsonUrl)) {
+                      isChecking.set(false);
                       return;
                   }
 
                   executor.execute(() -> {
                       try {
-                          String body = fetchVersionJson(versionJsonUrl);
-                          JSONObject json = new JSONObject(body);
-                          int latestVersionCode = json.optInt("latest_version_code", -1);
-                          String latestVersionName = json.optString("latest_version_name", String.valueOf(latestVersionCode)).trim();
-                          String changelog = json.optString("changelog", "").trim();
-                          String downloadUrl = json.optString("download_url", "").trim();
-
-                          if (latestVersionCode > BuildConfig.VERSION_CODE && isTrustedGitHubUrl(downloadUrl)) {
-                              runOnActivityUi(() -> showUpdateAvailableDialog(
-                                  latestVersionCode,
-                                  latestVersionName,
-                                  changelog,
-                                  downloadUrl
-                              ));
-                          } else {
-                              cleanupCachedApks();
-                              isBusy.set(false);
-                              if (userInitiated) {
-                                  runOnActivityUi(() -> Toast.makeText(
-                                      activity,
-                                      "أنت تستخدم أحدث إصدار من تطبيق ميقات.",
-                                      Toast.LENGTH_SHORT
-                                  ).show());
+                          String body = UpdateNotifier.fetchVersionJson(versionJsonUrl);
+                          UpdateNotifier.UpdateInfo remote = UpdateNotifier.parseUpdateJson(body);
+                          if (remote != null) {
+                              UpdateNotifier.saveUpdateInfo(activity, remote);
+                              UpdateNotifier.showUpdateNotification(activity, remote);
+                              currentUpdateInfo = remote;
+                              if (!isDownloading.get() && !"progress".equals(activeDialogKind) && !"permission".equals(activeDialogKind)) {
+                                  runOnActivityUi(() -> showMandatoryUpdateDialog(remote));
                               }
+                          } else {
+                              // App is now up-to-date -> clear mandatory prompt and background notification
+                              UpdateNotifier.clearSavedUpdateInfo(activity);
+                              currentUpdateInfo = null;
+                              cleanupCachedApks();
+                              runOnActivityUi(() -> {
+                                  if ("prompt".equals(activeDialogKind)) {
+                                      dismissActiveDialog();
+                                  }
+                                  if (userInitiated) {
+                                      Toast.makeText(
+                                          activity,
+                                          "أنت تستخدم أحدث إصدار من تطبيق ميقات.",
+                                          Toast.LENGTH_SHORT
+                                      ).show();
+                                  }
+                              });
                           }
                       } catch (Exception e) {
-                          isBusy.set(false);
                           if (userInitiated) {
                               runOnActivityUi(() -> Toast.makeText(
                                   activity,
@@ -3247,12 +3736,10 @@ jobs:
                                   Toast.LENGTH_SHORT
                               ).show());
                           }
+                      } finally {
+                          isChecking.set(false);
                       }
                   });
-              }
-
-              public void onHostResume() {
-                  resumePendingInstallIfReady();
               }
 
               public void destroy() {
@@ -3262,7 +3749,7 @@ jobs:
               }
 
               private boolean resumePendingInstallIfReady() {
-                  SharedPreferences prefs = activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
+                  SharedPreferences prefs = activity.getSharedPreferences(UpdateNotifier.PREFS_NAME, Context.MODE_PRIVATE);
                   boolean persistedPending = prefs.getBoolean(KEY_PENDING_INSTALL, false);
                   int persistedVersionCode = prefs.getInt(KEY_PENDING_VERSION_CODE, -1);
 
@@ -3273,6 +3760,7 @@ jobs:
                   File apkFile = pendingInstallFile != null ? pendingInstallFile : getTargetApkFile();
                   if (persistedVersionCode > 0 && persistedVersionCode <= BuildConfig.VERSION_CODE) {
                       clearPendingInstallState();
+                      UpdateNotifier.clearSavedUpdateInfo(activity);
                       cleanupCachedApks();
                       return false;
                   }
@@ -3284,64 +3772,65 @@ jobs:
 
                   if (canInstallPackages()) {
                       clearPendingInstallState();
-                      isBusy.set(false);
+                      dismissActiveDialog();
                       launchPackageInstaller(apkFile);
                       return true;
                   } else if (awaitingPermissionInSession) {
-                      clearPendingInstallState();
-                      isBusy.set(false);
-                      runOnActivityUi(() -> Toast.makeText(
-                          activity,
-                          "لم يتم تفعيل صلاحية التثبيت من هذا المصدر.",
-                          Toast.LENGTH_LONG
-                      ).show());
+                      // Keep reminding user until permission is granted & app is updated
+                      showPermissionRequiredDialog(apkFile, persistedVersionCode > 0 ? persistedVersionCode : (currentUpdateInfo != null ? currentUpdateInfo.versionCode : BuildConfig.VERSION_CODE + 1));
+                      return true;
                   }
                   return false;
               }
 
-              private void showUpdateAvailableDialog(
-                  int latestVersionCode,
-                  String latestVersionName,
-                  String changelog,
-                  String downloadUrl
-              ) {
-                  if (activity.isFinishing() || activity.isDestroyed()) {
-                      isBusy.set(false);
+              private void showMandatoryUpdateDialog(UpdateNotifier.UpdateInfo info) {
+                  if (activity.isFinishing() || activity.isDestroyed() || info == null) {
+                      return;
+                  }
+                  if (info.versionCode <= BuildConfig.VERSION_CODE) {
+                      UpdateNotifier.clearSavedUpdateInfo(activity);
+                      dismissActiveDialog();
+                      return;
+                  }
+                  // Already showing this exact mandatory dialog
+                  if (activeDialog != null && activeDialog.isShowing() && "prompt".equals(activeDialogKind)) {
                       return;
                   }
                   dismissActiveDialog();
 
-                  String displayChangelog = changelog.isEmpty()
-                      ? "يتوفر إصدار جديد من تطبيق ميقات يتضمن تحسينات وإصلاحات مهمة."
-                      : changelog;
+                  String displayChangelog = info.changelog == null || info.changelog.trim().isEmpty()
+                      ? "يتوفر إصدار جديد من تطبيق ميقات يتضمن تحسينات مهمة لجميع الهواتف. يجب تحديث التطبيق للمتابعة."
+                      : info.changelog.trim();
 
-                  String title = "تحديث جديد متوفر (الإصدار " + latestVersionName + ")";
+                  String title = "تحديث إلزامي متوفر (الإصدار " + info.versionName + ")";
+                  String message = displayChangelog + "\n\nاضغط على «تحديث الآن» لتثبيت الإصدار الجديد مباشرة.";
 
-                  AlertDialog.Builder builder = new AlertDialog.Builder(activity)
+                  AlertDialog dialog = new AlertDialog.Builder(activity)
                       .setTitle(title)
-                      .setMessage(displayChangelog)
-                      .setCancelable(true)
-                      .setPositiveButton("تحديث الآن", (dialog, which) -> {
-                          dialog.dismiss();
-                          startDownloadAndInstall(latestVersionCode, latestVersionName, downloadUrl);
+                      .setMessage(message)
+                      .setCancelable(false)
+                      .setPositiveButton("تحديث الآن", (d, which) -> {
+                          d.dismiss();
+                          activeDialog = null;
+                          activeDialogKind = "";
+                          startDownloadAndInstall(info);
                       })
-                      .setNegativeButton("لاحقاً", (dialog, which) -> {
-                          dialog.dismiss();
-                          isBusy.set(false);
-                      })
-                      .setOnCancelListener(dialog -> isBusy.set(false));
+                      .create();
 
-                  activeDialog = builder.create();
-                  activeDialog.show();
+                  dialog.setCanceledOnTouchOutside(false);
+                  dialog.setOnKeyListener((d, keyCode, event) ->
+                      keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP
+                  );
+                  activeDialog = dialog;
+                  activeDialogKind = "prompt";
+                  dialog.show();
               }
 
-              private void startDownloadAndInstall(
-                  int latestVersionCode,
-                  String latestVersionName,
-                  String downloadUrl
-              ) {
-                  if (activity.isFinishing() || activity.isDestroyed()) {
-                      isBusy.set(false);
+              private void startDownloadAndInstall(UpdateNotifier.UpdateInfo info) {
+                  if (activity.isFinishing() || activity.isDestroyed() || info == null) {
+                      return;
+                  }
+                  if (!isDownloading.compareAndSet(false, true)) {
                       return;
                   }
                   isCancelled.set(false);
@@ -3355,7 +3844,7 @@ jobs:
                   container.setPadding(padH, padV, padH, dp(8));
 
                   TextView statusLabel = new TextView(activity);
-                  statusLabel.setText("جارٍ تحميل الإصدار " + latestVersionName + "...");
+                  statusLabel.setText("جارٍ تحميل الإصدار " + info.versionName + "...");
                   statusLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
                   container.addView(statusLabel);
 
@@ -3387,14 +3876,21 @@ jobs:
                       .setTitle("تحميل التحديث")
                       .setView(container)
                       .setCancelable(false)
-                      .setNegativeButton("إلغاء", (dialog, which) -> {
+                      .setNegativeButton("إعادة المحاولة لاحقاً", (d, which) -> {
                           isCancelled.set(true);
-                          dialog.dismiss();
-                          isBusy.set(false);
+                          isDownloading.set(false);
+                          d.dismiss();
+                          activeDialog = null;
+                          activeDialogKind = "";
+                          // Re-show mandatory update prompt immediately so it never disappears
+                          runOnActivityUi(() -> showMandatoryUpdateDialog(info));
                       })
                       .create();
 
+                  progressDialog.setCanceledOnTouchOutside(false);
+                  progressDialog.setOnKeyListener((d, keyCode, event) -> keyCode == KeyEvent.KEYCODE_BACK);
                   activeDialog = progressDialog;
+                  activeDialogKind = "progress";
                   progressDialog.show();
 
                   executor.execute(() -> {
@@ -3410,7 +3906,7 @@ jobs:
                               tempFile.delete();
                           }
 
-                          conn = openTrustedConnection(downloadUrl);
+                          conn = UpdateNotifier.openTrustedConnection(info.downloadUrl);
                           long totalBytes = conn.getContentLengthLong();
                           if (totalBytes > MAX_APK_BYTES) {
                               throw new IOException("APK exceeds maximum allowed size");
@@ -3488,23 +3984,25 @@ jobs:
                               throw new IOException("Failed to finalize downloaded APK");
                           }
 
+                          isDownloading.set(false);
                           runOnActivityUi(() -> {
                               dismissActiveDialog();
-                              installApkWithPermissionCheck(targetFile, latestVersionCode);
+                              installApkWithPermissionCheck(targetFile, info.versionCode);
                           });
                       } catch (Exception e) {
                           if (tempFile != null && tempFile.exists()) {
                               tempFile.delete();
                           }
-                          isBusy.set(false);
+                          isDownloading.set(false);
                           if (!isCancelled.get()) {
                               runOnActivityUi(() -> {
                                   dismissActiveDialog();
                                   Toast.makeText(
                                       activity,
-                                      "تعذر تحميل التحديث. تحقق من الاتصال بالإنترنت ثم أعد المحاولة.",
+                                      "تعذر تحميل التحديث. تحقق من الاتصال بالإنترنت ثم اضغط تحديث الآن.",
                                       Toast.LENGTH_LONG
                                   ).show();
+                                  showMandatoryUpdateDialog(info);
                               });
                           }
                       } finally {
@@ -3518,39 +4016,33 @@ jobs:
               private void installApkWithPermissionCheck(File apkFile, int latestVersionCode) {
                   if (canInstallPackages()) {
                       clearPendingInstallState();
-                      isBusy.set(false);
                       launchPackageInstaller(apkFile);
                       return;
                   }
+                  showPermissionRequiredDialog(apkFile, latestVersionCode);
+              }
 
+              private void showPermissionRequiredDialog(File apkFile, int latestVersionCode) {
                   pendingInstallFile = apkFile;
                   awaitingPermissionInSession = true;
-                  activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                  activity.getSharedPreferences(UpdateNotifier.PREFS_NAME, Context.MODE_PRIVATE)
                       .edit()
                       .putBoolean(KEY_PENDING_INSTALL, true)
                       .putInt(KEY_PENDING_VERSION_CODE, latestVersionCode)
                       .apply();
 
                   dismissActiveDialog();
-                  activeDialog = new AlertDialog.Builder(activity)
+                  AlertDialog dialog = new AlertDialog.Builder(activity)
                       .setTitle("صلاحية التثبيت مطلوبة")
-                      .setMessage("لإتمام تثبيت التحديث داخل التطبيق، يرجى تفعيل خيار «السماح من هذا المصدر» لتطبيق ميقات ثم العودة.")
-                      .setCancelable(true)
-                      .setPositiveButton("فتح الإعدادات", (dialog, which) -> {
-                          dialog.dismiss();
-                          openUnknownSourcesSettings();
-                      })
-                      .setNegativeButton("إلغاء", (dialog, which) -> {
-                          dialog.dismiss();
-                          clearPendingInstallState();
-                          isBusy.set(false);
-                      })
-                      .setOnCancelListener(dialog -> {
-                          clearPendingInstallState();
-                          isBusy.set(false);
-                      })
+                      .setMessage("لإتمام تثبيت التحديث، يرجى تفعيل خيار «السماح من هذا المصدر» لتطبيق ميقات ثم العودة مباشرة.")
+                      .setCancelable(false)
+                      .setPositiveButton("فتح الإعدادات", (d, which) -> openUnknownSourcesSettings())
                       .create();
-                  activeDialog.show();
+                  dialog.setCanceledOnTouchOutside(false);
+                  dialog.setOnKeyListener((d, keyCode, event) -> keyCode == KeyEvent.KEYCODE_BACK);
+                  activeDialog = dialog;
+                  activeDialogKind = "permission";
+                  dialog.show();
               }
 
               private void openUnknownSourcesSettings() {
@@ -3568,8 +4060,6 @@ jobs:
                   try {
                       activity.startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS));
                   } catch (Exception e) {
-                      clearPendingInstallState();
-                      isBusy.set(false);
                       Toast.makeText(activity, "يرجى تفعيل صلاحية تثبيت التطبيقات من الإعدادات.", Toast.LENGTH_LONG).show();
                   }
               }
@@ -3592,6 +4082,9 @@ jobs:
                           "تعذر فتح مثبت النظام للتحديث.",
                           Toast.LENGTH_LONG
                       ).show();
+                      if (currentUpdateInfo != null) {
+                          showMandatoryUpdateDialog(currentUpdateInfo);
+                      }
                   }
               }
 
@@ -3609,90 +4102,11 @@ jobs:
               private void clearPendingInstallState() {
                   awaitingPermissionInSession = false;
                   pendingInstallFile = null;
-                  activity.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                  activity.getSharedPreferences(UpdateNotifier.PREFS_NAME, Context.MODE_PRIVATE)
                       .edit()
                       .remove(KEY_PENDING_INSTALL)
                       .remove(KEY_PENDING_VERSION_CODE)
                       .apply();
-              }
-
-              private String fetchVersionJson(String urlStr) throws IOException {
-                  HttpURLConnection conn = openTrustedConnection(urlStr);
-                  try (InputStream in = new BufferedInputStream(conn.getInputStream());
-                       ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
-                      byte[] buf = new byte[4096];
-                      int total = 0;
-                      int n;
-                      while ((n = in.read(buf)) != -1) {
-                          total += n;
-                          if (total > MAX_JSON_BYTES) {
-                              throw new IOException("version.json exceeds size limit");
-                          }
-                          baos.write(buf, 0, n);
-                      }
-                      return new String(baos.toByteArray(), StandardCharsets.UTF_8);
-                  } finally {
-                      conn.disconnect();
-                  }
-              }
-
-              private HttpURLConnection openTrustedConnection(String initialUrl) throws IOException {
-                  String currentUrl = initialUrl;
-                  for (int hops = 0; hops <= MAX_REDIRECTS; hops++) {
-                      if (!isTrustedGitHubUrl(currentUrl)) {
-                          throw new IOException("Untrusted update host blocked");
-                      }
-                      HttpURLConnection conn = (HttpURLConnection) new URL(currentUrl).openConnection();
-                      conn.setInstanceFollowRedirects(false);
-                      conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-                      conn.setReadTimeout(READ_TIMEOUT_MS);
-                      conn.setRequestMethod("GET");
-                      conn.setRequestProperty("Cache-Control", "no-cache");
-                      conn.setRequestProperty("Pragma", "no-cache");
-                      conn.setRequestProperty("User-Agent", "Miqat-Android/" + BuildConfig.VERSION_NAME);
-
-                      int status = conn.getResponseCode();
-                      if (status == HttpURLConnection.HTTP_MOVED_PERM
-                          || status == HttpURLConnection.HTTP_MOVED_TEMP
-                          || status == HttpURLConnection.HTTP_SEE_OTHER
-                          || status == 307
-                          || status == 308) {
-                          String location = conn.getHeaderField("Location");
-                          conn.disconnect();
-                          if (location == null || location.trim().isEmpty()) {
-                              throw new IOException("Empty redirect location");
-                          }
-                          currentUrl = new URL(new URL(currentUrl), location.trim()).toString();
-                          continue;
-                      }
-                      if (status != HttpURLConnection.HTTP_OK) {
-                          conn.disconnect();
-                          throw new IOException("Unexpected HTTP status: " + status);
-                      }
-                      return conn;
-                  }
-                  throw new IOException("Too many redirects");
-              }
-
-              private static boolean isTrustedGitHubUrl(String urlStr) {
-                  if (urlStr == null || urlStr.trim().isEmpty()) return false;
-                  try {
-                      URI uri = new URI(urlStr.trim());
-                      String scheme = uri.getScheme();
-                      String host = uri.getHost();
-                      if (scheme == null || !"https".equalsIgnoreCase(scheme) || host == null) {
-                          return false;
-                      }
-                      String lower = host.toLowerCase(Locale.US);
-                      return lower.equals("github.com")
-                          || lower.equals("raw.githubusercontent.com")
-                          || lower.equals("objects.githubusercontent.com")
-                          || lower.equals("release-assets.githubusercontent.com")
-                          || lower.equals("codeload.github.com")
-                          || lower.endsWith(".githubusercontent.com");
-                  } catch (Exception e) {
-                      return false;
-                  }
               }
 
               private static boolean isValidApkZipHeader(File file) {
@@ -3740,6 +4154,7 @@ jobs:
                   } catch (Exception ignored) {
                   } finally {
                       activeDialog = null;
+                      activeDialogKind = "";
                   }
               }
 
@@ -4074,6 +4489,8 @@ jobs:
               @Override
               public void onCreate(Bundle savedInstanceState) {
                   super.onCreate(savedInstanceState);
+                  // Hardware volume buttons always adjust Media volume across all Android brands
+                  setVolumeControlStream(AudioManager.STREAM_MUSIC);
                   WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
                   applySystemBarTheme();
                   View root = findViewById(android.R.id.content);
@@ -4109,6 +4526,12 @@ jobs:
 
               private void handleLaunchIntent(Intent intent) {
                   if (intent == null) return;
+                  if (intent.getBooleanExtra(UpdateNotifier.EXTRA_OPEN_UPDATE, false)) {
+                      intent.removeExtra(UpdateNotifier.EXTRA_OPEN_UPDATE);
+                      if (appUpdater != null) {
+                          appUpdater.checkForUpdate(false);
+                      }
+                  }
                   if ("qibla".equals(intent.getStringExtra("open_tab"))) {
                       intent.removeExtra("open_tab");
                       View decor = getWindow().getDecorView();
