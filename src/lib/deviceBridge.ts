@@ -35,6 +35,7 @@ interface MiqatNativeBridge {
   requestDndPermission?: () => void;
   requestNotificationPermission?: () => void;
   requestOnboardingPermissions?: () => void;
+  requestUpgradeDisplayPermissions?: () => void;
   updateNextPrayerNotification?: (
     label: string,
     timeHHMM: string,
@@ -494,4 +495,17 @@ export function setNativeWebAdhanOverlayVisible(visible: boolean): void {
   } catch {
     // ignore
   }
+}
+
+/** Chains Draw-Over-Other-Apps + Android 14+ Full-Screen Intent settings for existing users who updated from an older version. */
+export function requestUpgradeDisplayPermissions(): boolean {
+  try {
+    if (typeof window.MiqatNative?.requestUpgradeDisplayPermissions === 'function') {
+      window.MiqatNative.requestUpgradeDisplayPermissions();
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
 }

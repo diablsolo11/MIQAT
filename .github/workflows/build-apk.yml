@@ -4852,6 +4852,14 @@ jobs:
                   }
 
                   @JavascriptInterface
+                  public void requestUpgradeDisplayPermissions() {
+                      runOnUiThread(() -> {
+                          onboardingStep = 4;
+                          continueOnboardingPermissions();
+                      });
+                  }
+
+                  @JavascriptInterface
                   public void checkForUpdate() {
                       if (appUpdater != null) {
                           appUpdater.checkForUpdate(true);

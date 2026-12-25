@@ -48,14 +48,19 @@ import {
   getNativeVersionCode,
   getPhoneRingerMode,
   hasNativeAlarmScheduler,
+  hasNativeFullScreenControl,
+  hasNativeOverlayControl,
   isDndAccessGranted,
+  isFullScreenIntentGranted,
   isIgnoringBatteryOptimizations,
+  isOverlayPermissionGranted,
   openNativeInstallPermissionSettings,
   previewNativeFajrAlarm,
   requestDndPermission,
   requestIgnoreBatteryOptimizations,
   requestNotificationPermission,
   requestOnboardingPermissions,
+  requestUpgradeDisplayPermissions,
   scheduleNativeAlarms,
   setNativeWebAdhanOverlayVisible,
   startNativeInAppUpdate,
@@ -105,6 +110,7 @@ import type {
 const STORAGE_CITY = 'miqat_city_v1';
 const STORAGE_SETTINGS = 'miqat_settings_v3';
 const STORAGE_PERMS_ACK = 'miqat_permissions_intro_v1';
+const STORAGE_DISPLAY_PERMS_PROMPTED = 'miqat_display_perms_v1';
 const STORAGE_LAST_SEEN_VERSION = 'miqat_last_seen_version';
 
 const DEFAULT_FIRST_ADHAN = getRegionalFirstAdhanDelays(DEFAULT_CITY);
@@ -268,17 +274,28 @@ export default function App() {
   }, []);
   const handleSplashDone = useCallback(() => {
     setShowSplash(false);
+    const updateBlocking = Boolean(nativeUpdateState && nativeUpdateState.status !== 'idle');
     try {
       const acked = localStorage.getItem(STORAGE_PERMS_ACK) === 'true';
       if (!acked) {
         setShowPermissionsIntro(true);
-      } else if (localStorage.getItem(STORAGE_LAST_SEEN_VERSION) !== getCurrentReleaseKey()) {
+        return;
+      }
+      if (localStorage.getItem(STORAGE_LAST_SEEN_VERSION) !== getCurrentReleaseKey()) {
         setShowWhatsNew(true);
+      }
+      if (!updateBlocking && localStorage.getItem(STORAGE_DISPLAY_PERMS_PROMPTED) !== 'true') {
+        const missingOverlay = hasNativeOverlayControl() && !isOverlayPermissionGranted();
+        const missingFullScreen = hasNativeFullScreenControl() && !isFullScreenIntentGranted();
+        localStorage.setItem(STORAGE_DISPLAY_PERMS_PROMPTED, 'true');
+        if (missingOverlay || missingFullScreen) {
+          requestUpgradeDisplayPermissions();
+        }
       }
     } catch {
       setShowPermissionsIntro(true);
     }
-  }, [getCurrentReleaseKey]);
+  }, [getCurrentReleaseKey, nativeUpdateState]);
   const handleAcknowledgeWhatsNew = useCallback(() => {
     try {
       localStorage.setItem(STORAGE_LAST_SEEN_VERSION, getCurrentReleaseKey());
@@ -440,6 +457,7 @@ export default function App() {
   const handleAcknowledgePermissions = useCallback(() => {
     try {
       localStorage.setItem(STORAGE_PERMS_ACK, 'true');
+      localStorage.setItem(STORAGE_DISPLAY_PERMS_PROMPTED, 'true');
       if (localStorage.getItem(STORAGE_LAST_SEEN_VERSION) !== getCurrentReleaseKey()) {
         setShowWhatsNew(true);
       }

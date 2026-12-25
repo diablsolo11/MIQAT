@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.6.7';
+export const APP_VERSION = '2.6.8';
 
 export interface ReleaseNoteItem {
   title: string;
@@ -11,7 +11,7 @@ export const LATEST_RELEASE_DATE = 'ديسمبر 2026';
 export const LATEST_RELEASE_NOTES: ReleaseNoteItem[] = [
   {
     title: 'ظهور الأذان فوق التطبيقات الأخرى والشاشة المقفلة',
-    desc: 'تفتح شاشة الأذان بملء الشاشة تلقائياً عند دخول الوقت سواء كانت الشاشة منطفئة أو مقفلة أو كنت داخل تطبيق آخر.',
+    desc: 'تفتح شاشة الأذان بملء الشاشة تلقائياً عند دخول الوقت سواء كانت الشاشة منطفئة أو مقفلة أو كنت داخل تطبيق آخر، مع طلب الصلاحية مباشرة عند التحديث.',
   },
   {
     title: 'الخروج بزر الرجوع مع استمرار الأذان',
