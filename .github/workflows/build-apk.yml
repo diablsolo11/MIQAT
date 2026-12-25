@@ -129,11 +129,23 @@ jobs:
           cl_ts = Path("src/data/changelog.ts")
           if cl_ts.exists():
               text = cl_ts.read_text(encoding="utf-8")
-              titles = re.findall(r"title\s*:\s*['\"]([^'\"]+)['\"]", text)
-              for t in titles[:8]:
-                  clean = t.strip()
-                  if clean:
-                      changelog_lines.append(f"• {clean}")
+              item_pairs = re.findall(
+                  r"title\s*:\s*(['\"])((?:\\.|(?!\1).)*)\1[\s\S]*?desc\s*:\s*(['\"])((?:\\.|(?!\3).)*)\3",
+                  text,
+              )
+              for _, raw_t, _, raw_d in item_pairs[:8]:
+                  clean_t = raw_t.replace("\\'", "'").replace('\\"', '"').strip()
+                  clean_d = raw_d.replace("\\'", "'").replace('\\"', '"').strip()
+                  if clean_t and clean_d:
+                      changelog_lines.append(f"• {clean_t} — {clean_d}")
+                  elif clean_t:
+                      changelog_lines.append(f"• {clean_t}")
+              if not changelog_lines:
+                  titles = re.findall(r"title\s*:\s*['\"]([^'\"]+)['\"]", text)
+                  for t in titles[:8]:
+                      clean = t.strip()
+                      if clean:
+                          changelog_lines.append(f"• {clean}")
 
           if not changelog_lines:
               try:
@@ -3613,16 +3625,27 @@ jobs:
           import android.content.Context;
           import android.content.Intent;
           import android.content.SharedPreferences;
+          import android.content.res.Configuration;
+          import android.graphics.Color;
           import android.graphics.Typeface;
+          import android.graphics.drawable.ClipDrawable;
+          import android.graphics.drawable.ColorDrawable;
+          import android.graphics.drawable.GradientDrawable;
+          import android.graphics.drawable.LayerDrawable;
           import android.net.Uri;
           import android.os.Build;
           import android.provider.Settings;
+          import android.util.DisplayMetrics;
           import android.util.TypedValue;
           import android.view.Gravity;
           import android.view.KeyEvent;
           import android.view.View;
+          import android.view.ViewGroup;
+          import android.view.Window;
+          import android.widget.Button;
           import android.widget.LinearLayout;
           import android.widget.ProgressBar;
+          import android.widget.ScrollView;
           import android.widget.TextView;
           import android.widget.Toast;
           import androidx.appcompat.app.AlertDialog;
@@ -3634,6 +3657,8 @@ jobs:
           import java.io.IOException;
           import java.io.InputStream;
           import java.net.HttpURLConnection;
+          import java.util.ArrayList;
+          import java.util.List;
           import java.util.Locale;
           import java.util.concurrent.ExecutorService;
           import java.util.concurrent.Executors;
@@ -3783,6 +3808,252 @@ jobs:
                   return false;
               }
 
+              private boolean isDarkTheme() {
+                  int mode = activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
+                  return mode == Configuration.UI_MODE_NIGHT_YES;
+              }
+
+              private GradientDrawable roundedRect(int fillColor, int strokeColor, int strokeWidthDp, float radiusDp) {
+                  GradientDrawable gd = new GradientDrawable();
+                  gd.setShape(GradientDrawable.RECTANGLE);
+                  gd.setColor(fillColor);
+                  gd.setCornerRadius(dp(Math.round(radiusDp)));
+                  if (strokeWidthDp > 0) {
+                      gd.setStroke(dp(strokeWidthDp), strokeColor);
+                  }
+                  return gd;
+              }
+
+              /** Builds the outer Miqat emerald-and-gold modal shell matching WhatsNewModal. */
+              private LinearLayout buildMiqatCardShell(String badgeText, String headingText, String subtitleText, boolean isDark) {
+                  LinearLayout card = new LinearLayout(activity);
+                  card.setOrientation(LinearLayout.VERTICAL);
+                  card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                  card.setBackground(roundedRect(
+                      Color.parseColor(isDark ? "#111920" : "#FFFFFF"),
+                      Color.parseColor(isDark ? "#23313D" : "#E3E1DA"),
+                      1,
+                      24f
+                  ));
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                      card.setClipToOutline(true);
+                  }
+
+                  // Emerald & gold header matching WhatsNewModal
+                  LinearLayout header = new LinearLayout(activity);
+                  header.setOrientation(LinearLayout.VERTICAL);
+                  header.setGravity(Gravity.CENTER_HORIZONTAL);
+                  header.setPadding(dp(20), dp(24), dp(20), dp(20));
+                  float topR = dp(24);
+                  GradientDrawable headerBg = new GradientDrawable(
+                      GradientDrawable.Orientation.TOP_BOTTOM,
+                      new int[]{Color.parseColor("#0B473A"), Color.parseColor("#083027")}
+                  );
+                  headerBg.setCornerRadii(new float[]{topR, topR, topR, topR, 0f, 0f, 0f, 0f});
+                  header.setBackground(headerBg);
+
+                  // Gold-rimmed version badge
+                  TextView badge = new TextView(activity);
+                  badge.setText("✦  " + badgeText);
+                  badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+                  badge.setTypeface(Typeface.DEFAULT_BOLD);
+                  badge.setTextColor(Color.parseColor("#F3DFAD"));
+                  badge.setPadding(dp(14), dp(5), dp(14), dp(5));
+                  GradientDrawable badgeBg = new GradientDrawable();
+                  badgeBg.setShape(GradientDrawable.RECTANGLE);
+                  badgeBg.setColor(Color.parseColor("#1AFFFFFF"));
+                  badgeBg.setStroke(dp(1), Color.parseColor("#59DFC890"));
+                  badgeBg.setCornerRadius(dp(999));
+                  badge.setBackground(badgeBg);
+                  LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
+                      ViewGroup.LayoutParams.WRAP_CONTENT,
+                      ViewGroup.LayoutParams.WRAP_CONTENT
+                  );
+                  badgeLp.bottomMargin = dp(12);
+                  header.addView(badge, badgeLp);
+
+                  TextView titleView = new TextView(activity);
+                  titleView.setText(headingText);
+                  titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f);
+                  titleView.setTypeface(Typeface.DEFAULT_BOLD);
+                  titleView.setTextColor(Color.WHITE);
+                  titleView.setGravity(Gravity.CENTER);
+                  header.addView(titleView);
+
+                  if (subtitleText != null && !subtitleText.isEmpty()) {
+                      TextView subView = new TextView(activity);
+                      subView.setText(subtitleText);
+                      subView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+                      subView.setTextColor(Color.parseColor("#CCE7DF"));
+                      subView.setGravity(Gravity.CENTER);
+                      subView.setLineSpacing(0f, 1.25f);
+                      LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT,
+                          ViewGroup.LayoutParams.WRAP_CONTENT
+                      );
+                      subLp.topMargin = dp(6);
+                      header.addView(subView, subLp);
+                  }
+
+                  card.addView(header, new LinearLayout.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT,
+                      ViewGroup.LayoutParams.WRAP_CONTENT
+                  ));
+                  return card;
+              }
+
+              private Button buildPrimaryButton(String label, boolean isDark, View.OnClickListener onClick) {
+                  Button btn = new Button(activity);
+                  btn.setText(label);
+                  btn.setAllCaps(false);
+                  btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+                  btn.setTypeface(Typeface.DEFAULT_BOLD);
+                  btn.setTextColor(Color.WHITE);
+                  btn.setMinHeight(dp(48));
+                  btn.setMinimumHeight(dp(48));
+                  btn.setBackground(roundedRect(
+                      Color.parseColor(isDark ? "#22856F" : "#0F5C4D"),
+                      Color.TRANSPARENT,
+                      0,
+                      16f
+                  ));
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                      btn.setStateListAnimator(null);
+                  }
+                  btn.setOnClickListener(onClick);
+                  return btn;
+              }
+
+              private Button buildSecondaryButton(String label, boolean isDark, View.OnClickListener onClick) {
+                  Button btn = new Button(activity);
+                  btn.setText(label);
+                  btn.setAllCaps(false);
+                  btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+                  btn.setTypeface(Typeface.DEFAULT_BOLD);
+                  btn.setTextColor(Color.parseColor(isDark ? "#96A6B2" : "#5D6C67"));
+                  btn.setMinHeight(dp(44));
+                  btn.setMinimumHeight(dp(44));
+                  btn.setBackground(roundedRect(
+                      Color.parseColor(isDark ? "#18222C" : "#F3F2ED"),
+                      Color.parseColor(isDark ? "#253340" : "#E6E4DD"),
+                      1,
+                      14f
+                  ));
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                      btn.setStateListAnimator(null);
+                  }
+                  btn.setOnClickListener(onClick);
+                  return btn;
+              }
+
+              private View buildChangelogRow(String itemTitle, String itemDesc, boolean isDark) {
+                  LinearLayout row = new LinearLayout(activity);
+                  row.setOrientation(LinearLayout.HORIZONTAL);
+                  row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                  row.setGravity(Gravity.TOP);
+                  row.setPadding(dp(12), dp(12), dp(12), dp(12));
+                  row.setBackground(roundedRect(
+                      Color.parseColor(isDark ? "#16202A" : "#F6F5F1"),
+                      Color.parseColor(isDark ? "#222F3C" : "#EAE8E1"),
+                      1,
+                      16f
+                  ));
+
+                  // Rounded emerald check icon container matching WhatsNewModal
+                  TextView checkIcon = new TextView(activity);
+                  checkIcon.setText("✓");
+                  checkIcon.setGravity(Gravity.CENTER);
+                  checkIcon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+                  checkIcon.setTypeface(Typeface.DEFAULT_BOLD);
+                  checkIcon.setTextColor(Color.parseColor(isDark ? "#66D9BE" : "#0F5C4D"));
+                  checkIcon.setBackground(roundedRect(
+                      Color.parseColor(isDark ? "#2E2EA88E" : "#1F0F5C4D"),
+                      Color.TRANSPARENT,
+                      0,
+                      9f
+                  ));
+                  LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(28), dp(28));
+                  iconLp.topMargin = dp(2);
+                  iconLp.setMarginEnd(dp(12));
+                  row.addView(checkIcon, iconLp);
+
+                  LinearLayout textCol = new LinearLayout(activity);
+                  textCol.setOrientation(LinearLayout.VERTICAL);
+                  LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(
+                      0,
+                      ViewGroup.LayoutParams.WRAP_CONTENT,
+                      1f
+                  );
+
+                  TextView titleTv = new TextView(activity);
+                  titleTv.setText(itemTitle);
+                  titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+                  titleTv.setTypeface(Typeface.DEFAULT_BOLD);
+                  titleTv.setTextColor(Color.parseColor(isDark ? "#EEF2F0" : "#16221F"));
+                  titleTv.setLineSpacing(0f, 1.25f);
+                  textCol.addView(titleTv);
+
+                  if (itemDesc != null && !itemDesc.isEmpty()) {
+                      TextView descTv = new TextView(activity);
+                      descTv.setText(itemDesc);
+                      descTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+                      descTv.setTextColor(Color.parseColor(isDark ? "#96A6B2" : "#5D6C67"));
+                      descTv.setLineSpacing(0f, 1.3f);
+                      LinearLayout.LayoutParams descLp = new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT,
+                          ViewGroup.LayoutParams.WRAP_CONTENT
+                      );
+                      descLp.topMargin = dp(3);
+                      textCol.addView(descTv, descLp);
+                  }
+
+                  row.addView(textCol, colLp);
+                  return row;
+              }
+
+              private List<String> parseChangelogLines(String changelog) {
+                  List<String> items = new ArrayList<>();
+                  if (changelog != null) {
+                      String[] rawLines = changelog.split("\\r?\\n");
+                      for (String line : rawLines) {
+                          String cleaned = line.trim().replaceFirst("^[•\\-*·–—]+\\s*", "").trim();
+                          if (!cleaned.isEmpty()) {
+                              items.add(cleaned);
+                          }
+                      }
+                  }
+                  if (items.isEmpty()) {
+                      items.add("تحسينات عامة وإصلاحات مهمة في الأداء والاستقرار لجميع الهواتف");
+                  }
+                  return items;
+              }
+
+              private AlertDialog showStyledModalDialog(View cardView, String kind) {
+                  AlertDialog dialog = new AlertDialog.Builder(activity)
+                      .setView(cardView)
+                      .setCancelable(false)
+                      .create();
+
+                  dialog.setCanceledOnTouchOutside(false);
+                  dialog.setOnKeyListener((d, keyCode, event) ->
+                      keyCode == KeyEvent.KEYCODE_BACK
+                  );
+
+                  activeDialog = dialog;
+                  activeDialogKind = kind;
+                  dialog.show();
+
+                  Window win = dialog.getWindow();
+                  if (win != null) {
+                      win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+                      win.setDimAmount(0.80f);
+                      DisplayMetrics dm = activity.getResources().getDisplayMetrics();
+                      int targetWidth = Math.min(dp(420), Math.round(dm.widthPixels * 0.92f));
+                      win.setLayout(targetWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
+                  }
+                  return dialog;
+              }
+
               private void showMandatoryUpdateDialog(UpdateNotifier.UpdateInfo info) {
                   if (activity.isFinishing() || activity.isDestroyed() || info == null) {
                       return;
@@ -3792,38 +4063,83 @@ jobs:
                       dismissActiveDialog();
                       return;
                   }
-                  // Already showing this exact mandatory dialog
                   if (activeDialog != null && activeDialog.isShowing() && "prompt".equals(activeDialogKind)) {
                       return;
                   }
                   dismissActiveDialog();
 
-                  String displayChangelog = info.changelog == null || info.changelog.trim().isEmpty()
-                      ? "يتوفر إصدار جديد من تطبيق ميقات يتضمن تحسينات مهمة لجميع الهواتف. يجب تحديث التطبيق للمتابعة."
-                      : info.changelog.trim();
-
-                  String title = "تحديث إلزامي متوفر (الإصدار " + info.versionName + ")";
-                  String message = displayChangelog + "\n\nاضغط على «تحديث الآن» لتثبيت الإصدار الجديد مباشرة.";
-
-                  AlertDialog dialog = new AlertDialog.Builder(activity)
-                      .setTitle(title)
-                      .setMessage(message)
-                      .setCancelable(false)
-                      .setPositiveButton("تحديث الآن", (d, which) -> {
-                          d.dismiss();
-                          activeDialog = null;
-                          activeDialogKind = "";
-                          startDownloadAndInstall(info);
-                      })
-                      .create();
-
-                  dialog.setCanceledOnTouchOutside(false);
-                  dialog.setOnKeyListener((d, keyCode, event) ->
-                      keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP
+                  boolean isDark = isDarkTheme();
+                  LinearLayout card = buildMiqatCardShell(
+                      "التحديث الجديد · " + info.versionName,
+                      "يتوفر تحديث جديد الآن",
+                      "إليك أبرز الإضافات والتعديلات في هذا الإصدار من ميقات",
+                      isDark
                   );
-                  activeDialog = dialog;
-                  activeDialogKind = "prompt";
-                  dialog.show();
+
+                  DisplayMetrics dm = activity.getResources().getDisplayMetrics();
+                  final int maxListHeight = Math.max(dp(180), Math.round(dm.heightPixels * 0.44f));
+                  ScrollView scrollView = new ScrollView(activity) {
+                      @Override
+                      protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+                          int capped = MeasureSpec.makeMeasureSpec(maxListHeight, MeasureSpec.AT_MOST);
+                          super.onMeasure(widthMeasureSpec, capped);
+                      }
+                  };
+                  scrollView.setVerticalScrollBarEnabled(true);
+                  scrollView.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+
+                  LinearLayout listContainer = new LinearLayout(activity);
+                  listContainer.setOrientation(LinearLayout.VERTICAL);
+                  listContainer.setPadding(dp(16), dp(16), dp(16), dp(12));
+
+                  List<String> items = parseChangelogLines(info.changelog);
+                  for (int i = 0; i < items.size(); i++) {
+                      String item = items.get(i);
+                      String itemTitle = item;
+                      String itemDesc = "";
+                      int sepIdx = item.indexOf(" — ");
+                      if (sepIdx > 0 && sepIdx < item.length() - 3) {
+                          itemTitle = item.substring(0, sepIdx).trim();
+                          itemDesc = item.substring(sepIdx + 3).trim();
+                      }
+                      View row = buildChangelogRow(itemTitle, itemDesc, isDark);
+                      LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT,
+                          ViewGroup.LayoutParams.WRAP_CONTENT
+                      );
+                      if (i > 0) rowLp.topMargin = dp(10);
+                      listContainer.addView(row, rowLp);
+                  }
+
+                  scrollView.addView(listContainer, new ViewGroup.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT,
+                      ViewGroup.LayoutParams.WRAP_CONTENT
+                  ));
+                  card.addView(scrollView, new LinearLayout.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT,
+                      ViewGroup.LayoutParams.WRAP_CONTENT
+                  ));
+
+                  // Footer with single mandatory "تحديث الآن" emerald button
+                  LinearLayout footer = new LinearLayout(activity);
+                  footer.setOrientation(LinearLayout.VERTICAL);
+                  footer.setPadding(dp(16), dp(6), dp(16), dp(20));
+
+                  Button updateBtn = buildPrimaryButton("تحديث الآن", isDark, v -> {
+                      dismissActiveDialog();
+                      startDownloadAndInstall(info);
+                  });
+                  footer.addView(updateBtn, new LinearLayout.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT,
+                      ViewGroup.LayoutParams.WRAP_CONTENT
+                  ));
+
+                  card.addView(footer, new LinearLayout.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT,
+                      ViewGroup.LayoutParams.WRAP_CONTENT
+                  ));
+
+                  showStyledModalDialog(card, "prompt");
               }
 
               private void startDownloadAndInstall(UpdateNotifier.UpdateInfo info) {
@@ -3836,62 +4152,110 @@ jobs:
                   isCancelled.set(false);
                   dismissActiveDialog();
 
-                  int padH = dp(24);
-                  int padV = dp(18);
-                  LinearLayout container = new LinearLayout(activity);
-                  container.setOrientation(LinearLayout.VERTICAL);
-                  container.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-                  container.setPadding(padH, padV, padH, dp(8));
+                  boolean isDark = isDarkTheme();
+                  LinearLayout card = buildMiqatCardShell(
+                      "الإصدار · " + info.versionName,
+                      "جارٍ تحميل التحديث",
+                      "يتم الآن تنزيل الإصدار الجديد داخل التطبيق دون مغادرته",
+                      isDark
+                  );
+
+                  LinearLayout body = new LinearLayout(activity);
+                  body.setOrientation(LinearLayout.VERTICAL);
+                  body.setPadding(dp(16), dp(16), dp(16), dp(12));
+
+                  LinearLayout progressCard = new LinearLayout(activity);
+                  progressCard.setOrientation(LinearLayout.VERTICAL);
+                  progressCard.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+                  progressCard.setPadding(dp(16), dp(16), dp(16), dp(16));
+                  progressCard.setBackground(roundedRect(
+                      Color.parseColor(isDark ? "#16202A" : "#F6F5F1"),
+                      Color.parseColor(isDark ? "#222F3C" : "#EAE8E1"),
+                      1,
+                      16f
+                  ));
 
                   TextView statusLabel = new TextView(activity);
-                  statusLabel.setText("جارٍ تحميل الإصدار " + info.versionName + "...");
-                  statusLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-                  container.addView(statusLabel);
+                  statusLabel.setText("جاري تنزيل ملف التحديث...");
+                  statusLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+                  statusLabel.setTypeface(Typeface.DEFAULT_BOLD);
+                  statusLabel.setTextColor(Color.parseColor(isDark ? "#EEF2F0" : "#16221F"));
+                  progressCard.addView(statusLabel);
 
                   ProgressBar progressBar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
                   progressBar.setMax(100);
                   progressBar.setIndeterminate(true);
+                  try {
+                      GradientDrawable track = roundedRect(
+                          Color.parseColor(isDark ? "#23313D" : "#E4E2DA"),
+                          Color.TRANSPARENT,
+                          0,
+                          99f
+                      );
+                      GradientDrawable fill = roundedRect(
+                          Color.parseColor(isDark ? "#2EA88E" : "#0F5C4D"),
+                          Color.TRANSPARENT,
+                          0,
+                          99f
+                      );
+                      ClipDrawable clip = new ClipDrawable(fill, Gravity.START, ClipDrawable.HORIZONTAL);
+                      LayerDrawable ld = new LayerDrawable(new android.graphics.drawable.Drawable[]{track, clip});
+                      ld.setId(0, android.R.id.background);
+                      ld.setId(1, android.R.id.progress);
+                      progressBar.setProgressDrawable(ld);
+                  } catch (Exception ignored) {
+                  }
                   LinearLayout.LayoutParams pbParams = new LinearLayout.LayoutParams(
                       LinearLayout.LayoutParams.MATCH_PARENT,
-                      LinearLayout.LayoutParams.WRAP_CONTENT
+                      dp(10)
                   );
                   pbParams.topMargin = dp(14);
                   progressBar.setLayoutParams(pbParams);
-                  container.addView(progressBar);
+                  progressCard.addView(progressBar);
 
                   TextView percentView = new TextView(activity);
                   percentView.setText("0%");
                   percentView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
                   percentView.setTypeface(Typeface.DEFAULT_BOLD);
+                  percentView.setTextColor(Color.parseColor(isDark ? "#66D9BE" : "#0F5C4D"));
                   percentView.setGravity(Gravity.CENTER_HORIZONTAL);
                   LinearLayout.LayoutParams pctParams = new LinearLayout.LayoutParams(
                       LinearLayout.LayoutParams.MATCH_PARENT,
                       LinearLayout.LayoutParams.WRAP_CONTENT
                   );
-                  pctParams.topMargin = dp(8);
+                  pctParams.topMargin = dp(10);
                   percentView.setLayoutParams(pctParams);
-                  container.addView(percentView);
+                  progressCard.addView(percentView);
 
-                  AlertDialog progressDialog = new AlertDialog.Builder(activity)
-                      .setTitle("تحميل التحديث")
-                      .setView(container)
-                      .setCancelable(false)
-                      .setNegativeButton("إعادة المحاولة لاحقاً", (d, which) -> {
-                          isCancelled.set(true);
-                          isDownloading.set(false);
-                          d.dismiss();
-                          activeDialog = null;
-                          activeDialogKind = "";
-                          // Re-show mandatory update prompt immediately so it never disappears
-                          runOnActivityUi(() -> showMandatoryUpdateDialog(info));
-                      })
-                      .create();
+                  body.addView(progressCard, new LinearLayout.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT,
+                      ViewGroup.LayoutParams.WRAP_CONTENT
+                  ));
+                  card.addView(body, new LinearLayout.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT,
+                      ViewGroup.LayoutParams.WRAP_CONTENT
+                  ));
 
-                  progressDialog.setCanceledOnTouchOutside(false);
-                  progressDialog.setOnKeyListener((d, keyCode, event) -> keyCode == KeyEvent.KEYCODE_BACK);
-                  activeDialog = progressDialog;
-                  activeDialogKind = "progress";
-                  progressDialog.show();
+                  LinearLayout footer = new LinearLayout(activity);
+                  footer.setOrientation(LinearLayout.VERTICAL);
+                  footer.setPadding(dp(16), dp(4), dp(16), dp(20));
+
+                  Button cancelBtn = buildSecondaryButton("إلغاء التحميل", isDark, v -> {
+                      isCancelled.set(true);
+                      isDownloading.set(false);
+                      dismissActiveDialog();
+                      runOnActivityUi(() -> showMandatoryUpdateDialog(info));
+                  });
+                  footer.addView(cancelBtn, new LinearLayout.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT,
+                      ViewGroup.LayoutParams.WRAP_CONTENT
+                  ));
+                  card.addView(footer, new LinearLayout.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT,
+                      ViewGroup.LayoutParams.WRAP_CONTENT
+                  ));
+
+                  showStyledModalDialog(card, "progress");
 
                   executor.execute(() -> {
                       File tempFile = getTempApkFile();
@@ -4032,17 +4396,41 @@ jobs:
                       .apply();
 
                   dismissActiveDialog();
-                  AlertDialog dialog = new AlertDialog.Builder(activity)
-                      .setTitle("صلاحية التثبيت مطلوبة")
-                      .setMessage("لإتمام تثبيت التحديث، يرجى تفعيل خيار «السماح من هذا المصدر» لتطبيق ميقات ثم العودة مباشرة.")
-                      .setCancelable(false)
-                      .setPositiveButton("فتح الإعدادات", (d, which) -> openUnknownSourcesSettings())
-                      .create();
-                  dialog.setCanceledOnTouchOutside(false);
-                  dialog.setOnKeyListener((d, keyCode, event) -> keyCode == KeyEvent.KEYCODE_BACK);
-                  activeDialog = dialog;
-                  activeDialogKind = "permission";
-                  dialog.show();
+                  boolean isDark = isDarkTheme();
+                  LinearLayout card = buildMiqatCardShell(
+                      "خطوة أخيرة للتثبيت",
+                      "صلاحية التثبيت مطلوبة",
+                      "لإكمال تثبيت التحديث مباشرة من داخل تطبيق ميقات",
+                      isDark
+                  );
+
+                  LinearLayout body = new LinearLayout(activity);
+                  body.setOrientation(LinearLayout.VERTICAL);
+                  body.setPadding(dp(16), dp(16), dp(16), dp(12));
+                  body.addView(buildChangelogRow(
+                      "تفعيل «السماح من هذا المصدر»",
+                      "اضغط على «فتح الإعدادات» وفعّل خيار السماح لتطبيق ميقات ثم عُد للتطبيق وسيبدأ التثبيت تلقائياً.",
+                      isDark
+                  ));
+                  card.addView(body, new LinearLayout.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT,
+                      ViewGroup.LayoutParams.WRAP_CONTENT
+                  ));
+
+                  LinearLayout footer = new LinearLayout(activity);
+                  footer.setOrientation(LinearLayout.VERTICAL);
+                  footer.setPadding(dp(16), dp(6), dp(16), dp(20));
+                  footer.addView(buildPrimaryButton("فتح الإعدادات", isDark, v -> openUnknownSourcesSettings()),
+                      new LinearLayout.LayoutParams(
+                          ViewGroup.LayoutParams.MATCH_PARENT,
+                          ViewGroup.LayoutParams.WRAP_CONTENT
+                      ));
+                  card.addView(footer, new LinearLayout.LayoutParams(
+                      ViewGroup.LayoutParams.MATCH_PARENT,
+                      ViewGroup.LayoutParams.WRAP_CONTENT
+                  ));
+
+                  showStyledModalDialog(card, "permission");
               }
 
               private void openUnknownSourcesSettings() {
