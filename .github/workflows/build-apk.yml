@@ -3625,30 +3625,10 @@ jobs:
           import android.content.Context;
           import android.content.Intent;
           import android.content.SharedPreferences;
-          import android.content.res.Configuration;
-          import android.graphics.Color;
-          import android.graphics.Typeface;
-          import android.graphics.drawable.ClipDrawable;
-          import android.graphics.drawable.ColorDrawable;
-          import android.graphics.drawable.GradientDrawable;
-          import android.graphics.drawable.LayerDrawable;
           import android.net.Uri;
           import android.os.Build;
           import android.provider.Settings;
-          import android.util.DisplayMetrics;
-          import android.util.TypedValue;
-          import android.view.Gravity;
-          import android.view.KeyEvent;
-          import android.view.View;
-          import android.view.ViewGroup;
-          import android.view.Window;
-          import android.widget.Button;
-          import android.widget.LinearLayout;
-          import android.widget.ProgressBar;
-          import android.widget.ScrollView;
-          import android.widget.TextView;
           import android.widget.Toast;
-          import androidx.appcompat.app.AlertDialog;
           import androidx.core.content.FileProvider;
           import java.io.BufferedInputStream;
           import java.io.File;
@@ -3657,34 +3637,55 @@ jobs:
           import java.io.IOException;
           import java.io.InputStream;
           import java.net.HttpURLConnection;
-          import java.util.ArrayList;
-          import java.util.List;
-          import java.util.Locale;
           import java.util.concurrent.ExecutorService;
           import java.util.concurrent.Executors;
           import java.util.concurrent.atomic.AtomicBoolean;
+          import org.json.JSONObject;
 
           public class AppUpdater {
+              public interface StateListener {
+                  void onStateChanged(String stateJson);
+              }
+
               private static final String KEY_PENDING_INSTALL = "pending_install_after_permission";
               private static final String KEY_PENDING_VERSION_CODE = "pending_install_version_code";
+              private static final String KEY_DOWNLOADED_VERSION_CODE = "downloaded_apk_version_code";
               private static final String UPDATES_SUBDIR = "updates";
               private static final String APK_FILENAME = "miqat-update.apk";
               private static final String APK_TEMP_FILENAME = "miqat-update.apk.part";
               private static final long MAX_APK_BYTES = 200L * 1024L * 1024L;
+              private static final long RESUME_CHECK_COOLDOWN_MS = 10_000L;
 
               private final Activity activity;
+              private final StateListener stateListener;
               private final ExecutorService executor = Executors.newSingleThreadExecutor();
               private final AtomicBoolean isChecking = new AtomicBoolean(false);
               private final AtomicBoolean isDownloading = new AtomicBoolean(false);
               private final AtomicBoolean isCancelled = new AtomicBoolean(false);
-              private boolean awaitingPermissionInSession = false;
-              private File pendingInstallFile = null;
-              private AlertDialog activeDialog = null;
-              private String activeDialogKind = ""; // "prompt" | "progress" | "permission"
-              private UpdateNotifier.UpdateInfo currentUpdateInfo = null;
 
-              public AppUpdater(Activity activity) {
+              private volatile UpdateNotifier.UpdateInfo currentUpdateInfo = null;
+              private volatile String currentStatus = "idle";
+              private volatile int currentProgress = -1;
+              private volatile long currentDownloadedBytes = 0L;
+              private volatile long currentTotalBytes = 0L;
+              private volatile String currentErrorMessage = "";
+              private volatile String latestStateJson = "{\"status\":\"idle\",\"versionCode\":0,\"versionName\":\"\",\"changelog\":\"\",\"progress\":-1,\"downloadedBytes\":0,\"totalBytes\":0}";
+              private volatile long lastNetworkCheckMs = 0L;
+              private volatile boolean awaitingPermissionInSession = false;
+              private volatile File pendingInstallFile = null;
+
+              public AppUpdater(Activity activity, StateListener stateListener) {
                   this.activity = activity;
+                  this.stateListener = stateListener;
+              }
+
+              public String getStateJson() {
+                  return latestStateJson;
+              }
+
+              public boolean isUpdateRequired() {
+                  UpdateNotifier.UpdateInfo info = currentUpdateInfo;
+                  return info != null && info.versionCode > BuildConfig.VERSION_CODE;
               }
 
               public void checkForUpdateOnLaunch() {
@@ -3696,34 +3697,144 @@ jobs:
                   if (resumePendingInstallIfReady()) {
                       return;
                   }
+                  if (isDownloading.get()) {
+                      emitState(currentStatus, currentProgress, currentDownloadedBytes, currentTotalBytes, currentErrorMessage);
+                      return;
+                  }
+                  if (awaitingPermissionInSession && isUpdateRequired()) {
+                      emitState("permission_required", 100, currentDownloadedBytes, currentTotalBytes, "");
+                      return;
+                  }
+                  if ("installing".equals(currentStatus) && isUpdateRequired()) {
+                      emitState("available", -1, 0L, 0L, "");
+                  }
                   enforceUpdateOrCheck(false);
               }
 
-              public void checkForUpdate(boolean userInitiated) {
-                  enforceUpdateOrCheck(userInitiated);
+              public void checkForUpdate(boolean manual) {
+                  enforceUpdateOrCheck(manual);
               }
 
-              private void enforceUpdateOrCheck(boolean userInitiated) {
-                  // 1. If we already know a newer update exists, show the mandatory banner immediately on every entry/resume
-                  UpdateNotifier.UpdateInfo saved = UpdateNotifier.getSavedUpdateInfo(activity);
-                  if (saved != null) {
-                      currentUpdateInfo = saved;
-                      UpdateNotifier.showUpdateNotification(activity, saved);
-                      if (!isDownloading.get() && !"progress".equals(activeDialogKind) && !"permission".equals(activeDialogKind)) {
-                          runOnActivityUi(() -> showMandatoryUpdateDialog(saved));
-                      }
+              public void startUpdateFromWeb() {
+                  UpdateNotifier.UpdateInfo info = currentUpdateInfo;
+                  if (info == null) {
+                      info = UpdateNotifier.getSavedUpdateInfo(activity);
+                      currentUpdateInfo = info;
+                  }
+                  if (info == null || info.versionCode <= BuildConfig.VERSION_CODE) {
+                      emitIdle();
+                      return;
+                  }
+                  if (isDownloading.get()) {
+                      return;
                   }
 
-                  // 2. Always refresh from GitHub in the background
+                  File existing = getCachedApkFile();
+                  if (existing.exists()
+                      && isValidZipApk(existing)
+                      && getDownloadedVersionCode() == info.versionCode) {
+                      handleDownloadedApkReady(existing, info);
+                      return;
+                  }
+
+                  startDownloadAndInstall(info);
+              }
+
+              public void cancelDownloadFromWeb() {
+                  if (isDownloading.get()) {
+                      isCancelled.set(true);
+                  } else if (isUpdateRequired()) {
+                      emitState("available", -1, 0L, 0L, "");
+                  }
+              }
+
+              public void openInstallPermissionSettingsFromWeb() {
+                  UpdateNotifier.UpdateInfo info = currentUpdateInfo;
+                  if (info == null) {
+                      info = UpdateNotifier.getSavedUpdateInfo(activity);
+                      currentUpdateInfo = info;
+                  }
+                  File apkFile = pendingInstallFile != null ? pendingInstallFile : getCachedApkFile();
+                  int versionCode = info != null ? info.versionCode : BuildConfig.VERSION_CODE + 1;
+
+                  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+                      || activity.getPackageManager().canRequestPackageInstalls()) {
+                      awaitingPermissionInSession = false;
+                      setPendingInstall(false, 0);
+                      if (apkFile.exists() && isValidZipApk(apkFile)) {
+                          emitState("installing", 100, apkFile.length(), apkFile.length(), "");
+                          launchApkInstaller(apkFile);
+                      } else if (info != null) {
+                          startDownloadAndInstall(info);
+                      }
+                      return;
+                  }
+
+                  awaitingPermissionInSession = true;
+                  pendingInstallFile = apkFile;
+                  setPendingInstall(true, versionCode);
+
+                  runOnUi(() -> {
+                      try {
+                          Intent intent = new Intent(
+                              Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                              Uri.parse("package:" + activity.getPackageName())
+                          );
+                          activity.startActivity(intent);
+                      } catch (Exception e) {
+                          try {
+                              Intent fallback = new Intent(
+                                  Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                  Uri.parse("package:" + activity.getPackageName())
+                              );
+                              activity.startActivity(fallback);
+                          } catch (Exception ignored) {
+                          }
+                      }
+                  });
+              }
+
+              public void destroy() {
+                  isCancelled.set(true);
+                  try {
+                      executor.shutdownNow();
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              private void enforceUpdateOrCheck(boolean manual) {
+                  if (isDownloading.get()) {
+                      return;
+                  }
+
+                  UpdateNotifier.UpdateInfo cached = UpdateNotifier.getSavedUpdateInfo(activity);
+                  if (cached != null) {
+                      currentUpdateInfo = cached;
+                      if (!"permission_required".equals(currentStatus) && !"error".equals(currentStatus)) {
+                          emitState("available", -1, 0L, 0L, "");
+                      } else {
+                          emitState(currentStatus, currentProgress, currentDownloadedBytes, currentTotalBytes, currentErrorMessage);
+                      }
+                  } else if (currentUpdateInfo != null && currentUpdateInfo.versionCode <= BuildConfig.VERSION_CODE) {
+                      currentUpdateInfo = null;
+                      emitIdle();
+                  }
+
+                  long now = System.currentTimeMillis();
+                  if (!manual && cached != null && (now - lastNetworkCheckMs) < RESUME_CHECK_COOLDOWN_MS) {
+                      return;
+                  }
                   if (!isChecking.compareAndSet(false, true)) {
                       return;
                   }
+
                   final String versionJsonUrl = BuildConfig.VERSION_JSON_URL;
                   if (!UpdateNotifier.isTrustedGitHubUrl(versionJsonUrl)) {
                       isChecking.set(false);
                       return;
                   }
 
+                  lastNetworkCheckMs = now;
                   executor.execute(() -> {
                       try {
                           String body = UpdateNotifier.fetchVersionJson(versionJsonUrl);
@@ -3732,34 +3843,29 @@ jobs:
                               UpdateNotifier.saveUpdateInfo(activity, remote);
                               UpdateNotifier.showUpdateNotification(activity, remote);
                               currentUpdateInfo = remote;
-                              if (!isDownloading.get() && !"progress".equals(activeDialogKind) && !"permission".equals(activeDialogKind)) {
-                                  runOnActivityUi(() -> showMandatoryUpdateDialog(remote));
+                              if (!isDownloading.get() && !awaitingPermissionInSession) {
+                                  emitState("available", -1, 0L, 0L, "");
                               }
                           } else {
-                              // App is now up-to-date -> clear mandatory prompt and background notification
                               UpdateNotifier.clearSavedUpdateInfo(activity);
+                              clearDownloadedApkCache();
                               currentUpdateInfo = null;
-                              cleanupCachedApks();
-                              runOnActivityUi(() -> {
-                                  if ("prompt".equals(activeDialogKind)) {
-                                      dismissActiveDialog();
-                                  }
-                                  if (userInitiated) {
-                                      Toast.makeText(
-                                          activity,
-                                          "أنت تستخدم أحدث إصدار من تطبيق ميقات.",
-                                          Toast.LENGTH_SHORT
-                                      ).show();
-                                  }
-                              });
+                              awaitingPermissionInSession = false;
+                              setPendingInstall(false, 0);
+                              emitIdle();
+                              if (manual) {
+                                  showToast("أنت تستخدم أحدث إصدار من ميقات");
+                              }
                           }
                       } catch (Exception e) {
-                          if (userInitiated) {
-                              runOnActivityUi(() -> Toast.makeText(
-                                  activity,
-                                  "تعذر التحقق من وجود تحديثات حالياً.",
-                                  Toast.LENGTH_SHORT
-                              ).show());
+                          UpdateNotifier.UpdateInfo fallback = UpdateNotifier.getSavedUpdateInfo(activity);
+                          if (fallback != null) {
+                              currentUpdateInfo = fallback;
+                              if (!isDownloading.get() && !awaitingPermissionInSession) {
+                                  emitState("available", -1, 0L, 0L, "");
+                              }
+                          } else if (manual) {
+                              showToast("تعذر التحقق من التحديثات. تحقق من اتصالك بالإنترنت.");
                           }
                       } finally {
                           isChecking.set(false);
@@ -3767,564 +3873,66 @@ jobs:
                   });
               }
 
-              public void destroy() {
-                  isCancelled.set(true);
-                  dismissActiveDialog();
-                  executor.shutdownNow();
-              }
-
-              private boolean resumePendingInstallIfReady() {
-                  SharedPreferences prefs = activity.getSharedPreferences(UpdateNotifier.PREFS_NAME, Context.MODE_PRIVATE);
-                  boolean persistedPending = prefs.getBoolean(KEY_PENDING_INSTALL, false);
-                  int persistedVersionCode = prefs.getInt(KEY_PENDING_VERSION_CODE, -1);
-
-                  if (!awaitingPermissionInSession && !persistedPending) {
-                      return false;
-                  }
-
-                  File apkFile = pendingInstallFile != null ? pendingInstallFile : getTargetApkFile();
-                  if (persistedVersionCode > 0 && persistedVersionCode <= BuildConfig.VERSION_CODE) {
-                      clearPendingInstallState();
-                      UpdateNotifier.clearSavedUpdateInfo(activity);
-                      cleanupCachedApks();
-                      return false;
-                  }
-
-                  if (apkFile == null || !apkFile.exists() || apkFile.length() == 0L) {
-                      clearPendingInstallState();
-                      return false;
-                  }
-
-                  if (canInstallPackages()) {
-                      clearPendingInstallState();
-                      dismissActiveDialog();
-                      launchPackageInstaller(apkFile);
-                      return true;
-                  } else if (awaitingPermissionInSession) {
-                      // Keep reminding user until permission is granted & app is updated
-                      showPermissionRequiredDialog(apkFile, persistedVersionCode > 0 ? persistedVersionCode : (currentUpdateInfo != null ? currentUpdateInfo.versionCode : BuildConfig.VERSION_CODE + 1));
-                      return true;
-                  }
-                  return false;
-              }
-
-              private boolean isDarkTheme() {
-                  int mode = activity.getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
-                  return mode == Configuration.UI_MODE_NIGHT_YES;
-              }
-
-              private GradientDrawable roundedRect(int fillColor, int strokeColor, int strokeWidthDp, float radiusDp) {
-                  GradientDrawable gd = new GradientDrawable();
-                  gd.setShape(GradientDrawable.RECTANGLE);
-                  gd.setColor(fillColor);
-                  gd.setCornerRadius(dp(Math.round(radiusDp)));
-                  if (strokeWidthDp > 0) {
-                      gd.setStroke(dp(strokeWidthDp), strokeColor);
-                  }
-                  return gd;
-              }
-
-              /** Builds the outer Miqat emerald-and-gold modal shell matching WhatsNewModal. */
-              private LinearLayout buildMiqatCardShell(String badgeText, String headingText, String subtitleText, boolean isDark) {
-                  LinearLayout card = new LinearLayout(activity);
-                  card.setOrientation(LinearLayout.VERTICAL);
-                  card.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-                  card.setBackground(roundedRect(
-                      Color.parseColor(isDark ? "#111920" : "#FFFFFF"),
-                      Color.parseColor(isDark ? "#23313D" : "#E3E1DA"),
-                      1,
-                      24f
-                  ));
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                      card.setClipToOutline(true);
-                  }
-
-                  // Emerald & gold header matching WhatsNewModal
-                  LinearLayout header = new LinearLayout(activity);
-                  header.setOrientation(LinearLayout.VERTICAL);
-                  header.setGravity(Gravity.CENTER_HORIZONTAL);
-                  header.setPadding(dp(20), dp(24), dp(20), dp(20));
-                  float topR = dp(24);
-                  GradientDrawable headerBg = new GradientDrawable(
-                      GradientDrawable.Orientation.TOP_BOTTOM,
-                      new int[]{Color.parseColor("#0B473A"), Color.parseColor("#083027")}
-                  );
-                  headerBg.setCornerRadii(new float[]{topR, topR, topR, topR, 0f, 0f, 0f, 0f});
-                  header.setBackground(headerBg);
-
-                  // Gold-rimmed version badge
-                  TextView badge = new TextView(activity);
-                  badge.setText("✦  " + badgeText);
-                  badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-                  badge.setTypeface(Typeface.DEFAULT_BOLD);
-                  badge.setTextColor(Color.parseColor("#F3DFAD"));
-                  badge.setPadding(dp(14), dp(5), dp(14), dp(5));
-                  GradientDrawable badgeBg = new GradientDrawable();
-                  badgeBg.setShape(GradientDrawable.RECTANGLE);
-                  badgeBg.setColor(Color.parseColor("#1AFFFFFF"));
-                  badgeBg.setStroke(dp(1), Color.parseColor("#59DFC890"));
-                  badgeBg.setCornerRadius(dp(999));
-                  badge.setBackground(badgeBg);
-                  LinearLayout.LayoutParams badgeLp = new LinearLayout.LayoutParams(
-                      ViewGroup.LayoutParams.WRAP_CONTENT,
-                      ViewGroup.LayoutParams.WRAP_CONTENT
-                  );
-                  badgeLp.bottomMargin = dp(12);
-                  header.addView(badge, badgeLp);
-
-                  TextView titleView = new TextView(activity);
-                  titleView.setText(headingText);
-                  titleView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 21f);
-                  titleView.setTypeface(Typeface.DEFAULT_BOLD);
-                  titleView.setTextColor(Color.WHITE);
-                  titleView.setGravity(Gravity.CENTER);
-                  header.addView(titleView);
-
-                  if (subtitleText != null && !subtitleText.isEmpty()) {
-                      TextView subView = new TextView(activity);
-                      subView.setText(subtitleText);
-                      subView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-                      subView.setTextColor(Color.parseColor("#CCE7DF"));
-                      subView.setGravity(Gravity.CENTER);
-                      subView.setLineSpacing(0f, 1.25f);
-                      LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT,
-                          ViewGroup.LayoutParams.WRAP_CONTENT
-                      );
-                      subLp.topMargin = dp(6);
-                      header.addView(subView, subLp);
-                  }
-
-                  card.addView(header, new LinearLayout.LayoutParams(
-                      ViewGroup.LayoutParams.MATCH_PARENT,
-                      ViewGroup.LayoutParams.WRAP_CONTENT
-                  ));
-                  return card;
-              }
-
-              private Button buildPrimaryButton(String label, boolean isDark, View.OnClickListener onClick) {
-                  Button btn = new Button(activity);
-                  btn.setText(label);
-                  btn.setAllCaps(false);
-                  btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
-                  btn.setTypeface(Typeface.DEFAULT_BOLD);
-                  btn.setTextColor(Color.WHITE);
-                  btn.setMinHeight(dp(48));
-                  btn.setMinimumHeight(dp(48));
-                  btn.setBackground(roundedRect(
-                      Color.parseColor(isDark ? "#22856F" : "#0F5C4D"),
-                      Color.TRANSPARENT,
-                      0,
-                      16f
-                  ));
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                      btn.setStateListAnimator(null);
-                  }
-                  btn.setOnClickListener(onClick);
-                  return btn;
-              }
-
-              private Button buildSecondaryButton(String label, boolean isDark, View.OnClickListener onClick) {
-                  Button btn = new Button(activity);
-                  btn.setText(label);
-                  btn.setAllCaps(false);
-                  btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-                  btn.setTypeface(Typeface.DEFAULT_BOLD);
-                  btn.setTextColor(Color.parseColor(isDark ? "#96A6B2" : "#5D6C67"));
-                  btn.setMinHeight(dp(44));
-                  btn.setMinimumHeight(dp(44));
-                  btn.setBackground(roundedRect(
-                      Color.parseColor(isDark ? "#18222C" : "#F3F2ED"),
-                      Color.parseColor(isDark ? "#253340" : "#E6E4DD"),
-                      1,
-                      14f
-                  ));
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-                      btn.setStateListAnimator(null);
-                  }
-                  btn.setOnClickListener(onClick);
-                  return btn;
-              }
-
-              private View buildChangelogRow(String itemTitle, String itemDesc, boolean isDark) {
-                  LinearLayout row = new LinearLayout(activity);
-                  row.setOrientation(LinearLayout.HORIZONTAL);
-                  row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-                  row.setGravity(Gravity.TOP);
-                  row.setPadding(dp(12), dp(12), dp(12), dp(12));
-                  row.setBackground(roundedRect(
-                      Color.parseColor(isDark ? "#16202A" : "#F6F5F1"),
-                      Color.parseColor(isDark ? "#222F3C" : "#EAE8E1"),
-                      1,
-                      16f
-                  ));
-
-                  // Rounded emerald check icon container matching WhatsNewModal
-                  TextView checkIcon = new TextView(activity);
-                  checkIcon.setText("✓");
-                  checkIcon.setGravity(Gravity.CENTER);
-                  checkIcon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
-                  checkIcon.setTypeface(Typeface.DEFAULT_BOLD);
-                  checkIcon.setTextColor(Color.parseColor(isDark ? "#66D9BE" : "#0F5C4D"));
-                  checkIcon.setBackground(roundedRect(
-                      Color.parseColor(isDark ? "#2E2EA88E" : "#1F0F5C4D"),
-                      Color.TRANSPARENT,
-                      0,
-                      9f
-                  ));
-                  LinearLayout.LayoutParams iconLp = new LinearLayout.LayoutParams(dp(28), dp(28));
-                  iconLp.topMargin = dp(2);
-                  iconLp.setMarginEnd(dp(12));
-                  row.addView(checkIcon, iconLp);
-
-                  LinearLayout textCol = new LinearLayout(activity);
-                  textCol.setOrientation(LinearLayout.VERTICAL);
-                  LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(
-                      0,
-                      ViewGroup.LayoutParams.WRAP_CONTENT,
-                      1f
-                  );
-
-                  TextView titleTv = new TextView(activity);
-                  titleTv.setText(itemTitle);
-                  titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-                  titleTv.setTypeface(Typeface.DEFAULT_BOLD);
-                  titleTv.setTextColor(Color.parseColor(isDark ? "#EEF2F0" : "#16221F"));
-                  titleTv.setLineSpacing(0f, 1.25f);
-                  textCol.addView(titleTv);
-
-                  if (itemDesc != null && !itemDesc.isEmpty()) {
-                      TextView descTv = new TextView(activity);
-                      descTv.setText(itemDesc);
-                      descTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-                      descTv.setTextColor(Color.parseColor(isDark ? "#96A6B2" : "#5D6C67"));
-                      descTv.setLineSpacing(0f, 1.3f);
-                      LinearLayout.LayoutParams descLp = new LinearLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT,
-                          ViewGroup.LayoutParams.WRAP_CONTENT
-                      );
-                      descLp.topMargin = dp(3);
-                      textCol.addView(descTv, descLp);
-                  }
-
-                  row.addView(textCol, colLp);
-                  return row;
-              }
-
-              private List<String> parseChangelogLines(String changelog) {
-                  List<String> items = new ArrayList<>();
-                  if (changelog != null) {
-                      String[] rawLines = changelog.split("\\r?\\n");
-                      for (String line : rawLines) {
-                          String cleaned = line.trim().replaceFirst("^[•\\-*·–—]+\\s*", "").trim();
-                          if (!cleaned.isEmpty()) {
-                              items.add(cleaned);
-                          }
-                      }
-                  }
-                  if (items.isEmpty()) {
-                      items.add("تحسينات عامة وإصلاحات مهمة في الأداء والاستقرار لجميع الهواتف");
-                  }
-                  return items;
-              }
-
-              private AlertDialog showStyledModalDialog(View cardView, String kind) {
-                  AlertDialog dialog = new AlertDialog.Builder(activity)
-                      .setView(cardView)
-                      .setCancelable(false)
-                      .create();
-
-                  dialog.setCanceledOnTouchOutside(false);
-                  dialog.setOnKeyListener((d, keyCode, event) ->
-                      keyCode == KeyEvent.KEYCODE_BACK
-                  );
-
-                  activeDialog = dialog;
-                  activeDialogKind = kind;
-                  dialog.show();
-
-                  Window win = dialog.getWindow();
-                  if (win != null) {
-                      win.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-                      win.setDimAmount(0.80f);
-                      DisplayMetrics dm = activity.getResources().getDisplayMetrics();
-                      int targetWidth = Math.min(dp(420), Math.round(dm.widthPixels * 0.92f));
-                      win.setLayout(targetWidth, ViewGroup.LayoutParams.WRAP_CONTENT);
-                  }
-                  return dialog;
-              }
-
-              private void showMandatoryUpdateDialog(UpdateNotifier.UpdateInfo info) {
-                  if (activity.isFinishing() || activity.isDestroyed() || info == null) {
-                      return;
-                  }
-                  if (info.versionCode <= BuildConfig.VERSION_CODE) {
-                      UpdateNotifier.clearSavedUpdateInfo(activity);
-                      dismissActiveDialog();
-                      return;
-                  }
-                  if (activeDialog != null && activeDialog.isShowing() && "prompt".equals(activeDialogKind)) {
-                      return;
-                  }
-                  dismissActiveDialog();
-
-                  boolean isDark = isDarkTheme();
-                  LinearLayout card = buildMiqatCardShell(
-                      "التحديث الجديد · " + info.versionName,
-                      "يتوفر تحديث جديد الآن",
-                      "إليك أبرز الإضافات والتعديلات في هذا الإصدار من ميقات",
-                      isDark
-                  );
-
-                  DisplayMetrics dm = activity.getResources().getDisplayMetrics();
-                  final int maxListHeight = Math.max(dp(180), Math.round(dm.heightPixels * 0.44f));
-                  ScrollView scrollView = new ScrollView(activity) {
-                      @Override
-                      protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-                          int capped = MeasureSpec.makeMeasureSpec(maxListHeight, MeasureSpec.AT_MOST);
-                          super.onMeasure(widthMeasureSpec, capped);
-                      }
-                  };
-                  scrollView.setVerticalScrollBarEnabled(true);
-                  scrollView.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
-
-                  LinearLayout listContainer = new LinearLayout(activity);
-                  listContainer.setOrientation(LinearLayout.VERTICAL);
-                  listContainer.setPadding(dp(16), dp(16), dp(16), dp(12));
-
-                  List<String> items = parseChangelogLines(info.changelog);
-                  for (int i = 0; i < items.size(); i++) {
-                      String item = items.get(i);
-                      String itemTitle = item;
-                      String itemDesc = "";
-                      int sepIdx = item.indexOf(" — ");
-                      if (sepIdx > 0 && sepIdx < item.length() - 3) {
-                          itemTitle = item.substring(0, sepIdx).trim();
-                          itemDesc = item.substring(sepIdx + 3).trim();
-                      }
-                      View row = buildChangelogRow(itemTitle, itemDesc, isDark);
-                      LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT,
-                          ViewGroup.LayoutParams.WRAP_CONTENT
-                      );
-                      if (i > 0) rowLp.topMargin = dp(10);
-                      listContainer.addView(row, rowLp);
-                  }
-
-                  scrollView.addView(listContainer, new ViewGroup.LayoutParams(
-                      ViewGroup.LayoutParams.MATCH_PARENT,
-                      ViewGroup.LayoutParams.WRAP_CONTENT
-                  ));
-                  card.addView(scrollView, new LinearLayout.LayoutParams(
-                      ViewGroup.LayoutParams.MATCH_PARENT,
-                      ViewGroup.LayoutParams.WRAP_CONTENT
-                  ));
-
-                  // Footer with single mandatory "تحديث الآن" emerald button
-                  LinearLayout footer = new LinearLayout(activity);
-                  footer.setOrientation(LinearLayout.VERTICAL);
-                  footer.setPadding(dp(16), dp(6), dp(16), dp(20));
-
-                  Button updateBtn = buildPrimaryButton("تحديث الآن", isDark, v -> {
-                      dismissActiveDialog();
-                      startDownloadAndInstall(info);
-                  });
-                  footer.addView(updateBtn, new LinearLayout.LayoutParams(
-                      ViewGroup.LayoutParams.MATCH_PARENT,
-                      ViewGroup.LayoutParams.WRAP_CONTENT
-                  ));
-
-                  card.addView(footer, new LinearLayout.LayoutParams(
-                      ViewGroup.LayoutParams.MATCH_PARENT,
-                      ViewGroup.LayoutParams.WRAP_CONTENT
-                  ));
-
-                  showStyledModalDialog(card, "prompt");
-              }
-
-              private void startDownloadAndInstall(UpdateNotifier.UpdateInfo info) {
-                  if (activity.isFinishing() || activity.isDestroyed() || info == null) {
+              private void startDownloadAndInstall(final UpdateNotifier.UpdateInfo info) {
+                  if (!UpdateNotifier.isTrustedGitHubUrl(info.downloadUrl)) {
+                      emitState("error", -1, 0L, 0L, "رابط ملف التحديث غير صالح.");
                       return;
                   }
                   if (!isDownloading.compareAndSet(false, true)) {
                       return;
                   }
                   isCancelled.set(false);
-                  dismissActiveDialog();
-
-                  boolean isDark = isDarkTheme();
-                  LinearLayout card = buildMiqatCardShell(
-                      "الإصدار · " + info.versionName,
-                      "جارٍ تحميل التحديث",
-                      "يتم الآن تنزيل الإصدار الجديد داخل التطبيق دون مغادرته",
-                      isDark
-                  );
-
-                  LinearLayout body = new LinearLayout(activity);
-                  body.setOrientation(LinearLayout.VERTICAL);
-                  body.setPadding(dp(16), dp(16), dp(16), dp(12));
-
-                  LinearLayout progressCard = new LinearLayout(activity);
-                  progressCard.setOrientation(LinearLayout.VERTICAL);
-                  progressCard.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-                  progressCard.setPadding(dp(16), dp(16), dp(16), dp(16));
-                  progressCard.setBackground(roundedRect(
-                      Color.parseColor(isDark ? "#16202A" : "#F6F5F1"),
-                      Color.parseColor(isDark ? "#222F3C" : "#EAE8E1"),
-                      1,
-                      16f
-                  ));
-
-                  TextView statusLabel = new TextView(activity);
-                  statusLabel.setText("جاري تنزيل ملف التحديث...");
-                  statusLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-                  statusLabel.setTypeface(Typeface.DEFAULT_BOLD);
-                  statusLabel.setTextColor(Color.parseColor(isDark ? "#EEF2F0" : "#16221F"));
-                  progressCard.addView(statusLabel);
-
-                  ProgressBar progressBar = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
-                  progressBar.setMax(100);
-                  progressBar.setIndeterminate(true);
-                  try {
-                      GradientDrawable track = roundedRect(
-                          Color.parseColor(isDark ? "#23313D" : "#E4E2DA"),
-                          Color.TRANSPARENT,
-                          0,
-                          99f
-                      );
-                      GradientDrawable fill = roundedRect(
-                          Color.parseColor(isDark ? "#2EA88E" : "#0F5C4D"),
-                          Color.TRANSPARENT,
-                          0,
-                          99f
-                      );
-                      ClipDrawable clip = new ClipDrawable(fill, Gravity.START, ClipDrawable.HORIZONTAL);
-                      LayerDrawable ld = new LayerDrawable(new android.graphics.drawable.Drawable[]{track, clip});
-                      ld.setId(0, android.R.id.background);
-                      ld.setId(1, android.R.id.progress);
-                      progressBar.setProgressDrawable(ld);
-                  } catch (Exception ignored) {
-                  }
-                  LinearLayout.LayoutParams pbParams = new LinearLayout.LayoutParams(
-                      LinearLayout.LayoutParams.MATCH_PARENT,
-                      dp(10)
-                  );
-                  pbParams.topMargin = dp(14);
-                  progressBar.setLayoutParams(pbParams);
-                  progressCard.addView(progressBar);
-
-                  TextView percentView = new TextView(activity);
-                  percentView.setText("0%");
-                  percentView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
-                  percentView.setTypeface(Typeface.DEFAULT_BOLD);
-                  percentView.setTextColor(Color.parseColor(isDark ? "#66D9BE" : "#0F5C4D"));
-                  percentView.setGravity(Gravity.CENTER_HORIZONTAL);
-                  LinearLayout.LayoutParams pctParams = new LinearLayout.LayoutParams(
-                      LinearLayout.LayoutParams.MATCH_PARENT,
-                      LinearLayout.LayoutParams.WRAP_CONTENT
-                  );
-                  pctParams.topMargin = dp(10);
-                  percentView.setLayoutParams(pctParams);
-                  progressCard.addView(percentView);
-
-                  body.addView(progressCard, new LinearLayout.LayoutParams(
-                      ViewGroup.LayoutParams.MATCH_PARENT,
-                      ViewGroup.LayoutParams.WRAP_CONTENT
-                  ));
-                  card.addView(body, new LinearLayout.LayoutParams(
-                      ViewGroup.LayoutParams.MATCH_PARENT,
-                      ViewGroup.LayoutParams.WRAP_CONTENT
-                  ));
-
-                  LinearLayout footer = new LinearLayout(activity);
-                  footer.setOrientation(LinearLayout.VERTICAL);
-                  footer.setPadding(dp(16), dp(4), dp(16), dp(20));
-
-                  Button cancelBtn = buildSecondaryButton("إلغاء التحميل", isDark, v -> {
-                      isCancelled.set(true);
-                      isDownloading.set(false);
-                      dismissActiveDialog();
-                      runOnActivityUi(() -> showMandatoryUpdateDialog(info));
-                  });
-                  footer.addView(cancelBtn, new LinearLayout.LayoutParams(
-                      ViewGroup.LayoutParams.MATCH_PARENT,
-                      ViewGroup.LayoutParams.WRAP_CONTENT
-                  ));
-                  card.addView(footer, new LinearLayout.LayoutParams(
-                      ViewGroup.LayoutParams.MATCH_PARENT,
-                      ViewGroup.LayoutParams.WRAP_CONTENT
-                  ));
-
-                  showStyledModalDialog(card, "progress");
+                  awaitingPermissionInSession = false;
+                  emitState("downloading", 0, 0L, 0L, "");
 
                   executor.execute(() -> {
-                      File tempFile = getTempApkFile();
-                      File targetFile = getTargetApkFile();
+                      File dir = new File(activity.getCacheDir(), UPDATES_SUBDIR);
+                      if (!dir.exists() && !dir.mkdirs()) {
+                          isDownloading.set(false);
+                          emitState("error", -1, 0L, 0L, "تعذر تجهيز مجلد التحميل المؤقت.");
+                          return;
+                      }
+                      File tempFile = new File(dir, APK_TEMP_FILENAME);
+                      File finalFile = new File(dir, APK_FILENAME);
+                      if (tempFile.exists()) {
+                          tempFile.delete();
+                      }
+
                       HttpURLConnection conn = null;
                       try {
-                          File updatesDir = getUpdatesDir();
-                          if (!updatesDir.exists() && !updatesDir.mkdirs()) {
-                              throw new IOException("Could not create updates cache directory");
-                          }
-                          if (tempFile.exists()) {
-                              tempFile.delete();
-                          }
-
                           conn = UpdateNotifier.openTrustedConnection(info.downloadUrl);
                           long totalBytes = conn.getContentLengthLong();
                           if (totalBytes > MAX_APK_BYTES) {
-                              throw new IOException("APK exceeds maximum allowed size");
+                              throw new IOException("APK exceeds size limit");
                           }
+
+                          long downloaded = 0L;
+                          int lastPct = -1;
+                          long lastEmitMs = 0L;
 
                           try (InputStream in = new BufferedInputStream(conn.getInputStream());
                                FileOutputStream out = new FileOutputStream(tempFile)) {
-                              byte[] buffer = new byte[16 * 1024];
-                              long downloaded = 0L;
-                              int lastPct = -1;
-                              long lastUiUpdateMs = 0L;
-                              int read;
-                              while ((read = in.read(buffer)) != -1) {
+                              byte[] buf = new byte[16384];
+                              int n;
+                              while ((n = in.read(buf)) != -1) {
                                   if (isCancelled.get()) {
-                                      tempFile.delete();
-                                      return;
+                                      throw new InterruptedException("Download cancelled");
                                   }
-                                  downloaded += read;
+                                  downloaded += n;
                                   if (downloaded > MAX_APK_BYTES) {
-                                      throw new IOException("APK download exceeded maximum allowed size");
+                                      throw new IOException("APK exceeds size limit");
                                   }
-                                  out.write(buffer, 0, read);
+                                  out.write(buf, 0, n);
 
-                                  long now = System.currentTimeMillis();
-                                  if (totalBytes > 0) {
-                                      int pct = (int) Math.min(100L, (downloaded * 100L) / totalBytes);
-                                      if (pct != lastPct && (now - lastUiUpdateMs >= 100L || pct == 100)) {
-                                          lastPct = pct;
-                                          lastUiUpdateMs = now;
-                                          final int fPct = pct;
-                                          final long fDown = downloaded;
-                                          final long fTotal = totalBytes;
-                                          runOnActivityUi(() -> {
-                                              if (progressBar.isIndeterminate()) {
-                                                  progressBar.setIndeterminate(false);
-                                              }
-                                              progressBar.setProgress(fPct);
-                                              percentView.setText(String.format(
-                                                  Locale.US,
-                                                  "%d%%  (%.1f / %.1f MB)",
-                                                  fPct,
-                                                  fDown / (1024.0 * 1024.0),
-                                                  fTotal / (1024.0 * 1024.0)
-                                              ));
-                                          });
-                                      }
-                                  } else if (now - lastUiUpdateMs >= 200L) {
-                                      lastUiUpdateMs = now;
-                                      final long fDown = downloaded;
-                                      runOnActivityUi(() -> percentView.setText(String.format(
-                                          Locale.US,
-                                          "%.1f MB",
-                                          fDown / (1024.0 * 1024.0)
-                                      )));
+                                  int pct = totalBytes > 0
+                                      ? (int) Math.min(100L, (downloaded * 100L) / totalBytes)
+                                      : -1;
+                                  long nowMs = System.currentTimeMillis();
+                                  if ((pct >= 0 && pct != lastPct && (nowMs - lastEmitMs >= 80L || pct == 100))
+                                      || (pct < 0 && nowMs - lastEmitMs >= 200L)) {
+                                      lastPct = pct;
+                                      lastEmitMs = nowMs;
+                                      emitState("downloading", pct, downloaded, Math.max(0L, totalBytes), "");
                                   }
                               }
                               out.flush();
@@ -4332,43 +3940,44 @@ jobs:
 
                           if (isCancelled.get()) {
                               tempFile.delete();
+                              isDownloading.set(false);
+                              emitState("available", -1, 0L, 0L, "");
                               return;
                           }
 
-                          if (!isValidApkZipHeader(tempFile)) {
+                          if (!isValidZipApk(tempFile)) {
                               tempFile.delete();
-                              throw new IOException("Downloaded file is not a valid APK package");
+                              throw new IOException("Downloaded file is not a valid APK");
                           }
 
-                          if (targetFile.exists()) {
-                              targetFile.delete();
+                          if (finalFile.exists()) {
+                              finalFile.delete();
                           }
-                          if (!tempFile.renameTo(targetFile)) {
-                              tempFile.delete();
-                              throw new IOException("Failed to finalize downloaded APK");
+                          if (!tempFile.renameTo(finalFile)) {
+                              throw new IOException("Could not finalize APK file");
                           }
 
+                          setDownloadedVersionCode(info.versionCode);
                           isDownloading.set(false);
-                          runOnActivityUi(() -> {
-                              dismissActiveDialog();
-                              installApkWithPermissionCheck(targetFile, info.versionCode);
-                          });
+                          handleDownloadedApkReady(finalFile, info);
+                      } catch (InterruptedException cancelled) {
+                          if (tempFile.exists()) {
+                              tempFile.delete();
+                          }
+                          isDownloading.set(false);
+                          emitState("available", -1, 0L, 0L, "");
                       } catch (Exception e) {
-                          if (tempFile != null && tempFile.exists()) {
+                          if (tempFile.exists()) {
                               tempFile.delete();
                           }
                           isDownloading.set(false);
-                          if (!isCancelled.get()) {
-                              runOnActivityUi(() -> {
-                                  dismissActiveDialog();
-                                  Toast.makeText(
-                                      activity,
-                                      "تعذر تحميل التحديث. تحقق من الاتصال بالإنترنت ثم اضغط تحديث الآن.",
-                                      Toast.LENGTH_LONG
-                                  ).show();
-                                  showMandatoryUpdateDialog(info);
-                              });
-                          }
+                          emitState(
+                              "error",
+                              -1,
+                              0L,
+                              0L,
+                              "تعذر تحميل ملف التحديث. تحقق من اتصالك بالإنترنت ثم اضغط «تحديث الآن» للمحاولة مجدداً."
+                          );
                       } finally {
                           if (conn != null) {
                               conn.disconnect();
@@ -4377,190 +3986,205 @@ jobs:
                   });
               }
 
-              private void installApkWithPermissionCheck(File apkFile, int latestVersionCode) {
-                  if (canInstallPackages()) {
-                      clearPendingInstallState();
-                      launchPackageInstaller(apkFile);
+              private void handleDownloadedApkReady(File apkFile, UpdateNotifier.UpdateInfo info) {
+                  pendingInstallFile = apkFile;
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                      && !activity.getPackageManager().canRequestPackageInstalls()) {
+                      awaitingPermissionInSession = true;
+                      setPendingInstall(true, info.versionCode);
+                      emitState("permission_required", 100, apkFile.length(), apkFile.length(), "");
                       return;
                   }
-                  showPermissionRequiredDialog(apkFile, latestVersionCode);
+                  awaitingPermissionInSession = false;
+                  setPendingInstall(false, 0);
+                  emitState("installing", 100, apkFile.length(), apkFile.length(), "");
+                  launchApkInstaller(apkFile);
               }
 
-              private void showPermissionRequiredDialog(File apkFile, int latestVersionCode) {
-                  pendingInstallFile = apkFile;
-                  awaitingPermissionInSession = true;
-                  activity.getSharedPreferences(UpdateNotifier.PREFS_NAME, Context.MODE_PRIVATE)
-                      .edit()
-                      .putBoolean(KEY_PENDING_INSTALL, true)
-                      .putInt(KEY_PENDING_VERSION_CODE, latestVersionCode)
-                      .apply();
+              private boolean resumePendingInstallIfReady() {
+                  SharedPreferences prefs = activity.getSharedPreferences(UpdateNotifier.PREFS_NAME, Context.MODE_PRIVATE);
+                  boolean pending = prefs.getBoolean(KEY_PENDING_INSTALL, false);
+                  int targetCode = prefs.getInt(KEY_PENDING_VERSION_CODE, -1);
 
-                  dismissActiveDialog();
-                  boolean isDark = isDarkTheme();
-                  LinearLayout card = buildMiqatCardShell(
-                      "خطوة أخيرة للتثبيت",
-                      "صلاحية التثبيت مطلوبة",
-                      "لإكمال تثبيت التحديث مباشرة من داخل تطبيق ميقات",
-                      isDark
-                  );
+                  if (!pending) {
+                      return false;
+                  }
+                  if (targetCode <= BuildConfig.VERSION_CODE) {
+                      setPendingInstall(false, 0);
+                      awaitingPermissionInSession = false;
+                      return false;
+                  }
 
-                  LinearLayout body = new LinearLayout(activity);
-                  body.setOrientation(LinearLayout.VERTICAL);
-                  body.setPadding(dp(16), dp(16), dp(16), dp(12));
-                  body.addView(buildChangelogRow(
-                      "تفعيل «السماح من هذا المصدر»",
-                      "اضغط على «فتح الإعدادات» وفعّل خيار السماح لتطبيق ميقات ثم عُد للتطبيق وسيبدأ التثبيت تلقائياً.",
-                      isDark
-                  ));
-                  card.addView(body, new LinearLayout.LayoutParams(
-                      ViewGroup.LayoutParams.MATCH_PARENT,
-                      ViewGroup.LayoutParams.WRAP_CONTENT
-                  ));
+                  File apkFile = pendingInstallFile != null ? pendingInstallFile : getCachedApkFile();
+                  if (!apkFile.exists() || !isValidZipApk(apkFile)) {
+                      setPendingInstall(false, 0);
+                      awaitingPermissionInSession = false;
+                      return false;
+                  }
 
-                  LinearLayout footer = new LinearLayout(activity);
-                  footer.setOrientation(LinearLayout.VERTICAL);
-                  footer.setPadding(dp(16), dp(6), dp(16), dp(20));
-                  footer.addView(buildPrimaryButton("فتح الإعدادات", isDark, v -> openUnknownSourcesSettings()),
-                      new LinearLayout.LayoutParams(
-                          ViewGroup.LayoutParams.MATCH_PARENT,
-                          ViewGroup.LayoutParams.WRAP_CONTENT
-                      ));
-                  card.addView(footer, new LinearLayout.LayoutParams(
-                      ViewGroup.LayoutParams.MATCH_PARENT,
-                      ViewGroup.LayoutParams.WRAP_CONTENT
-                  ));
-
-                  showStyledModalDialog(card, "permission");
-              }
-
-              private void openUnknownSourcesSettings() {
-                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                      try {
-                          Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);
-                          intent.setData(Uri.parse("package:" + activity.getPackageName()));
-                          if (intent.resolveActivity(activity.getPackageManager()) != null) {
-                              activity.startActivity(intent);
-                              return;
-                          }
-                      } catch (Exception ignored) {
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                      && !activity.getPackageManager().canRequestPackageInstalls()) {
+                      awaitingPermissionInSession = true;
+                      UpdateNotifier.UpdateInfo saved = UpdateNotifier.getSavedUpdateInfo(activity);
+                      if (saved != null) {
+                          currentUpdateInfo = saved;
                       }
-                  }
-                  try {
-                      activity.startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS));
-                  } catch (Exception e) {
-                      Toast.makeText(activity, "يرجى تفعيل صلاحية تثبيت التطبيقات من الإعدادات.", Toast.LENGTH_LONG).show();
-                  }
-              }
-
-              private void launchPackageInstaller(File apkFile) {
-                  try {
-                      Uri apkUri = FileProvider.getUriForFile(
-                          activity,
-                          BuildConfig.APPLICATION_ID + ".fileprovider",
-                          apkFile
-                      );
-                      Intent installIntent = new Intent(Intent.ACTION_VIEW);
-                      installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
-                      installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                      installIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                      activity.startActivity(installIntent);
-                  } catch (Exception e) {
-                      Toast.makeText(
-                          activity,
-                          "تعذر فتح مثبت النظام للتحديث.",
-                          Toast.LENGTH_LONG
-                      ).show();
-                      if (currentUpdateInfo != null) {
-                          showMandatoryUpdateDialog(currentUpdateInfo);
-                      }
-                  }
-              }
-
-              private boolean canInstallPackages() {
-                  if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                      emitState("permission_required", 100, apkFile.length(), apkFile.length(), "");
                       return true;
                   }
+
+                  setPendingInstall(false, 0);
+                  awaitingPermissionInSession = false;
+                  UpdateNotifier.UpdateInfo saved = UpdateNotifier.getSavedUpdateInfo(activity);
+                  if (saved != null) {
+                      currentUpdateInfo = saved;
+                  }
+                  emitState("installing", 100, apkFile.length(), apkFile.length(), "");
+                  launchApkInstaller(apkFile);
+                  return true;
+              }
+
+              private void launchApkInstaller(File apkFile) {
+                  runOnUi(() -> {
+                      try {
+                          Uri apkUri = FileProvider.getUriForFile(
+                              activity,
+                              activity.getPackageName() + ".fileprovider",
+                              apkFile
+                          );
+                          Intent installIntent = new Intent(Intent.ACTION_VIEW);
+                          installIntent.setDataAndType(apkUri, "application/vnd.android.package-archive");
+                          installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                          installIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                          activity.startActivity(installIntent);
+                      } catch (Exception e) {
+                          emitState(
+                              "error",
+                              -1,
+                              0L,
+                              0L,
+                              "تعذر فتح مثبّت التحديث تلقائياً. أعد الضغط على «تحديث الآن»."
+                          );
+                      }
+                  });
+              }
+
+              private void emitIdle() {
+                  currentStatus = "idle";
+                  currentProgress = -1;
+                  currentDownloadedBytes = 0L;
+                  currentTotalBytes = 0L;
+                  currentErrorMessage = "";
+                  latestStateJson = "{\"status\":\"idle\",\"versionCode\":0,\"versionName\":\"\",\"changelog\":\"\",\"progress\":-1,\"downloadedBytes\":0,\"totalBytes\":0}";
+                  notifyListener(latestStateJson);
+              }
+
+              private void emitState(String status, int progress, long downloadedBytes, long totalBytes, String errorMessage) {
+                  currentStatus = status;
+                  currentProgress = progress;
+                  currentDownloadedBytes = downloadedBytes;
+                  currentTotalBytes = totalBytes;
+                  currentErrorMessage = errorMessage != null ? errorMessage : "";
+
+                  UpdateNotifier.UpdateInfo info = currentUpdateInfo;
                   try {
-                      return activity.getPackageManager().canRequestPackageInstalls();
-                  } catch (Exception e) {
-                      return false;
+                      JSONObject obj = new JSONObject();
+                      obj.put("status", status);
+                      obj.put("versionCode", info != null ? info.versionCode : 0);
+                      obj.put("versionName", info != null && info.versionName != null ? info.versionName : "");
+                      obj.put("changelog", info != null && info.changelog != null ? info.changelog : "");
+                      obj.put("progress", progress);
+                      obj.put("downloadedBytes", downloadedBytes);
+                      obj.put("totalBytes", totalBytes);
+                      if (currentErrorMessage != null && !currentErrorMessage.isEmpty()) {
+                          obj.put("errorMessage", currentErrorMessage);
+                      }
+                      latestStateJson = obj.toString();
+                      notifyListener(latestStateJson);
+                  } catch (Exception ignored) {
                   }
               }
 
-              private void clearPendingInstallState() {
-                  awaitingPermissionInSession = false;
-                  pendingInstallFile = null;
+              private void notifyListener(String json) {
+                  if (stateListener == null) return;
+                  runOnUi(() -> {
+                      try {
+                          stateListener.onStateChanged(json);
+                      } catch (Exception ignored) {
+                      }
+                  });
+              }
+
+              private File getCachedApkFile() {
+                  return new File(new File(activity.getCacheDir(), UPDATES_SUBDIR), APK_FILENAME);
+              }
+
+              private void clearDownloadedApkCache() {
+                  try {
+                      File dir = new File(activity.getCacheDir(), UPDATES_SUBDIR);
+                      File apk = new File(dir, APK_FILENAME);
+                      File tmp = new File(dir, APK_TEMP_FILENAME);
+                      if (apk.exists()) apk.delete();
+                      if (tmp.exists()) tmp.delete();
+                      setDownloadedVersionCode(0);
+                  } catch (Exception ignored) {
+                  }
+              }
+
+              private int getDownloadedVersionCode() {
+                  return activity.getSharedPreferences(UpdateNotifier.PREFS_NAME, Context.MODE_PRIVATE)
+                      .getInt(KEY_DOWNLOADED_VERSION_CODE, 0);
+              }
+
+              private void setDownloadedVersionCode(int code) {
                   activity.getSharedPreferences(UpdateNotifier.PREFS_NAME, Context.MODE_PRIVATE)
                       .edit()
-                      .remove(KEY_PENDING_INSTALL)
-                      .remove(KEY_PENDING_VERSION_CODE)
+                      .putInt(KEY_DOWNLOADED_VERSION_CODE, code)
                       .apply();
               }
 
-              private static boolean isValidApkZipHeader(File file) {
-                  if (file == null || !file.exists() || file.length() < 4) return false;
-                  byte[] magic = new byte[4];
+              private void setPendingInstall(boolean pending, int versionCode) {
+                  SharedPreferences.Editor ed = activity
+                      .getSharedPreferences(UpdateNotifier.PREFS_NAME, Context.MODE_PRIVATE)
+                      .edit();
+                  if (pending) {
+                      ed.putBoolean(KEY_PENDING_INSTALL, true);
+                      ed.putInt(KEY_PENDING_VERSION_CODE, versionCode);
+                  } else {
+                      ed.remove(KEY_PENDING_INSTALL);
+                      ed.remove(KEY_PENDING_VERSION_CODE);
+                  }
+                  ed.apply();
+              }
+
+              private boolean isValidZipApk(File file) {
+                  if (file == null || !file.isFile() || file.length() < 1024L) {
+                      return false;
+                  }
+                  byte[] header = new byte[4];
                   try (FileInputStream fis = new FileInputStream(file)) {
-                      int read = fis.read(magic);
+                      int read = fis.read(header);
                       return read == 4
-                          && magic[0] == 0x50
-                          && magic[1] == 0x4B
-                          && magic[2] == 0x03
-                          && magic[3] == 0x04;
+                          && header[0] == 0x50
+                          && header[1] == 0x4B
+                          && header[2] == 0x03
+                          && header[3] == 0x04;
                   } catch (Exception e) {
                       return false;
                   }
               }
 
-              private File getUpdatesDir() {
-                  return new File(activity.getCacheDir(), UPDATES_SUBDIR);
+              private void showToast(String msg) {
+                  runOnUi(() -> Toast.makeText(activity, msg, Toast.LENGTH_SHORT).show());
               }
 
-              private File getTargetApkFile() {
-                  return new File(getUpdatesDir(), APK_FILENAME);
-              }
-
-              private File getTempApkFile() {
-                  return new File(getUpdatesDir(), APK_TEMP_FILENAME);
-              }
-
-              private void cleanupCachedApks() {
-                  try {
-                      File temp = getTempApkFile();
-                      if (temp.exists()) temp.delete();
-                      File target = getTargetApkFile();
-                      if (target.exists()) target.delete();
-                  } catch (Exception ignored) {
-                  }
-              }
-
-              private void dismissActiveDialog() {
-                  try {
-                      if (activeDialog != null && activeDialog.isShowing()) {
-                          activeDialog.dismiss();
-                      }
-                  } catch (Exception ignored) {
-                  } finally {
-                      activeDialog = null;
-                      activeDialogKind = "";
-                  }
-              }
-
-              private void runOnActivityUi(Runnable action) {
+              private void runOnUi(Runnable action) {
                   if (activity.isFinishing() || activity.isDestroyed()) return;
                   activity.runOnUiThread(() -> {
                       if (!activity.isFinishing() && !activity.isDestroyed()) {
                           action.run();
                       }
                   });
-              }
-
-              private int dp(int value) {
-                  return Math.round(TypedValue.applyDimension(
-                      TypedValue.COMPLEX_UNIT_DIP,
-                      value,
-                      activity.getResources().getDisplayMetrics()
-                  ));
               }
           }
           """).lstrip("\n")
@@ -4586,6 +4210,7 @@ jobs:
           import android.provider.Settings;
           import android.view.View;
           import android.webkit.JavascriptInterface;
+          import androidx.activity.OnBackPressedCallback;
           import androidx.core.app.ActivityCompat;
           import androidx.core.graphics.Insets;
           import androidx.core.view.ViewCompat;
@@ -4781,6 +4406,32 @@ jobs:
                   }
 
                   @JavascriptInterface
+                  public String getUpdateState() {
+                      return appUpdater != null ? appUpdater.getStateJson() : "{\"status\":\"idle\"}";
+                  }
+
+                  @JavascriptInterface
+                  public void startInAppUpdate() {
+                      if (appUpdater != null) {
+                          appUpdater.startUpdateFromWeb();
+                      }
+                  }
+
+                  @JavascriptInterface
+                  public void cancelInAppUpdate() {
+                      if (appUpdater != null) {
+                          appUpdater.cancelDownloadFromWeb();
+                      }
+                  }
+
+                  @JavascriptInterface
+                  public void openInstallPermissionSettings() {
+                      if (appUpdater != null) {
+                          appUpdater.openInstallPermissionSettingsFromWeb();
+                      }
+                  }
+
+                  @JavascriptInterface
                   public int getAppVersionCode() {
                       return BuildConfig.VERSION_CODE;
                   }
@@ -4806,6 +4457,21 @@ jobs:
                           try {
                               getBridge().getWebView().evaluateJavascript(
                                   "window.dispatchEvent(new Event('miqat:location-granted'));",
+                                  null
+                              );
+                          } catch (Exception ignored) {
+                          }
+                      });
+                  }
+              }
+
+              private void dispatchUpdateStateToWeb(final String stateJson) {
+                  if (stateJson == null || stateJson.isEmpty()) return;
+                  if (getBridge() != null && getBridge().getWebView() != null) {
+                      runOnUiThread(() -> {
+                          try {
+                              getBridge().getWebView().evaluateJavascript(
+                                  "window.dispatchEvent(new CustomEvent('miqat:update-state', { detail: " + stateJson + " }));",
                                   null
                               );
                           } catch (Exception ignored) {
@@ -4910,7 +4576,19 @@ jobs:
                       }
                       getBridge().getWebView().addJavascriptInterface(new MiqatNativeInterface(), "MiqatNative");
                   }
-                  appUpdater = new AppUpdater(this);
+                  appUpdater = new AppUpdater(this, this::dispatchUpdateStateToWeb);
+                  getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+                      @Override
+                      public void handleOnBackPressed() {
+                          if (appUpdater != null && appUpdater.isUpdateRequired()) {
+                              // Mandatory update banner cannot be dismissed with the Back button
+                              return;
+                          }
+                          setEnabled(false);
+                          getOnBackPressedDispatcher().onBackPressed();
+                          setEnabled(true);
+                      }
+                  });
                   appUpdater.checkForUpdateOnLaunch();
               }
 

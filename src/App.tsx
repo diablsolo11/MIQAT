@@ -12,6 +12,7 @@ import { PrayerTimesView } from './components/PrayerTimesView';
 import { QiblaView } from './components/QiblaView';
 import { SettingsModal } from './components/SettingsModal';
 import { SplashScreen } from './components/SplashScreen';
+import { UpdateAvailableModal } from './components/UpdateAvailableModal';
 import { WhatsNewModal } from './components/WhatsNewModal';
 import {
   ADHAN_DURATIONS_SEC,
@@ -39,16 +40,20 @@ import {
   stopAdhanPlayback,
 } from './lib/adhanAudio';
 import {
+  cancelNativeInAppUpdate,
+  getNativeUpdateState,
   getNativeVersionCode,
   getPhoneRingerMode,
   hasNativeAlarmScheduler,
   isDndAccessGranted,
   isIgnoringBatteryOptimizations,
+  openNativeInstallPermissionSettings,
   requestDndPermission,
   requestIgnoreBatteryOptimizations,
   requestNotificationPermission,
   requestOnboardingPermissions,
   scheduleNativeAlarms,
+  startNativeInAppUpdate,
   stopNativePlayback,
   updateNextPrayerNotification,
   setNativeWidgetCity,
@@ -56,6 +61,7 @@ import {
   vibrateAdhanPattern,
   vibrateReminderPattern,
   type NativeScheduledAlarm,
+  type NativeUpdateState,
 } from './lib/deviceBridge';
 import {
   formatDetailedLocationAr,
@@ -190,6 +196,48 @@ export default function App() {
   const [showSplash, setShowSplash] = useState(true);
   const [showPermissionsIntro, setShowPermissionsIntro] = useState(false);
   const [showWhatsNew, setShowWhatsNew] = useState(false);
+  const [nativeUpdateState, setNativeUpdateState] = useState<NativeUpdateState | null>(() =>
+    getNativeUpdateState()
+  );
+
+  // Subscribe to native Android in-app update state events and re-hydrate on focus/visibility
+  useEffect(() => {
+    const syncFromBridge = () => {
+      const latest = getNativeUpdateState();
+      if (latest) {
+        setNativeUpdateState(latest);
+      }
+    };
+    syncFromBridge();
+
+    const onUpdateEvent = (ev: Event) => {
+      const custom = ev as CustomEvent<NativeUpdateState | null>;
+      if (custom.detail && typeof custom.detail.status === 'string') {
+        setNativeUpdateState(custom.detail);
+      } else {
+        syncFromBridge();
+      }
+    };
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        syncFromBridge();
+      }
+    };
+
+    window.addEventListener('miqat:update-state', onUpdateEvent);
+    window.addEventListener('focus', syncFromBridge);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('miqat:update-state', onUpdateEvent);
+      window.removeEventListener('focus', syncFromBridge);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
+
+  const isUpdateModalActive = Boolean(
+    !showSplash && nativeUpdateState && nativeUpdateState.status !== 'idle'
+  );
+
   const getCurrentReleaseKey = useCallback(() => {
     const nativeCode = getNativeVersionCode();
     return nativeCode !== null ? `${APP_VERSION}+${nativeCode}` : APP_VERSION;
@@ -1708,13 +1756,22 @@ export default function App() {
       <AdhanOverlayModal state={adhanOverlay} onStop={handleStopAudio} />
 
       <PermissionsIntroModal
-        open={!showSplash && showPermissionsIntro}
+        open={!showSplash && !isUpdateModalActive && showPermissionsIntro}
         onAcknowledge={handleAcknowledgePermissions}
       />
 
       <WhatsNewModal
-        open={!showSplash && !showPermissionsIntro && showWhatsNew}
+        open={!showSplash && !isUpdateModalActive && !showPermissionsIntro && showWhatsNew}
         onAcknowledge={handleAcknowledgeWhatsNew}
+      />
+
+      <UpdateAvailableModal
+        state={!showSplash ? nativeUpdateState : null}
+        onStartUpdate={() => {
+          startNativeInAppUpdate();
+        }}
+        onCancelDownload={cancelNativeInAppUpdate}
+        onOpenInstallSettings={openNativeInstallPermissionSettings}
       />
 
       {showSplash && <SplashScreen onDone={handleSplashDone} />}

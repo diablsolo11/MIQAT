@@ -53,6 +53,29 @@ interface MiqatNativeBridge {
   getAppVersionCode?: () => number;
   getAppVersionName?: () => string;
   checkForUpdate?: () => void;
+  getUpdateState?: () => string;
+  startInAppUpdate?: () => void;
+  cancelInAppUpdate?: () => void;
+  openInstallPermissionSettings?: () => void;
+}
+
+export type NativeUpdateStatus =
+  | 'idle'
+  | 'available'
+  | 'downloading'
+  | 'installing'
+  | 'permission_required'
+  | 'error';
+
+export interface NativeUpdateState {
+  status: NativeUpdateStatus;
+  versionCode: number;
+  versionName: string;
+  changelog: string;
+  progress: number;
+  downloadedBytes: number;
+  totalBytes: number;
+  errorMessage?: string;
 }
 
 declare global {
@@ -310,4 +333,57 @@ export function triggerNativeUpdateCheck(): boolean {
     // ignore
   }
   return false;
+}
+
+/** Reads the current in-app update state from native Android AppUpdater (for hydration on mount). */
+export function getNativeUpdateState(): NativeUpdateState | null {
+  try {
+    const raw = window.MiqatNative?.getUpdateState?.();
+    if (!raw || typeof raw !== 'string') return null;
+    const parsed = JSON.parse(raw) as Partial<NativeUpdateState>;
+    if (!parsed || typeof parsed.status !== 'string') return null;
+    return {
+      status: parsed.status as NativeUpdateStatus,
+      versionCode: typeof parsed.versionCode === 'number' ? parsed.versionCode : 0,
+      versionName: typeof parsed.versionName === 'string' ? parsed.versionName : '',
+      changelog: typeof parsed.changelog === 'string' ? parsed.changelog : '',
+      progress: typeof parsed.progress === 'number' ? parsed.progress : -1,
+      downloadedBytes: typeof parsed.downloadedBytes === 'number' ? parsed.downloadedBytes : 0,
+      totalBytes: typeof parsed.totalBytes === 'number' ? parsed.totalBytes : 0,
+      errorMessage: typeof parsed.errorMessage === 'string' ? parsed.errorMessage : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Starts downloading and installing the pending APK inside the app via native AppUpdater. */
+export function startNativeInAppUpdate(): boolean {
+  try {
+    if (typeof window.MiqatNative?.startInAppUpdate === 'function') {
+      window.MiqatNative.startInAppUpdate();
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+/** Cancels an active APK download and returns to the mandatory update prompt. */
+export function cancelNativeInAppUpdate(): void {
+  try {
+    window.MiqatNative?.cancelInAppUpdate?.();
+  } catch {
+    // ignore
+  }
+}
+
+/** Opens Android's "Install unknown apps" settings screen for Miqat. */
+export function openNativeInstallPermissionSettings(): void {
+  try {
+    window.MiqatNative?.openInstallPermissionSettings?.();
+  } catch {
+    // ignore
+  }
 }
