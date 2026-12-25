@@ -1,12 +1,23 @@
-name: Build Miqat APK
+name: Build Miqat APK & OTA
 
 on:
   workflow_dispatch:
+    inputs:
+      update_type:
+        description: "نوع التحديث (auto = تلقائي حسب الملفات المعدلة)"
+        required: false
+        default: "auto"
+        type: choice
+        options:
+          - auto
+          - apk
+          - ota
   push:
     branches: [main, master]
     tags: ["v*"]
     paths-ignore:
       - "version.json"
+      - "app-version.json"
 
 permissions:
   contents: write
@@ -23,34 +34,116 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
         with:
+          fetch-depth: 2
           persist-credentials: true
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-
-      - name: Setup Java 21
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 21
-
-      - name: Install dependencies
-        run: npm install --legacy-peer-deps
-
-      - name: Build web app
-        run: npm run build
-
-      - name: Setup Capacitor Android
+      - name: Detect update type (APK vs OTA)
+        id: detect_update_type
+        env:
+          INPUT_UPDATE_TYPE: ${{ github.event.inputs.update_type || 'auto' }}
+          GH_REF_TYPE: ${{ github.ref_type }}
         run: |
-          npm install --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
-          npx cap init "Miqat" "com.miqat.prayer" --web-dir dist
-          npx cap add android
+          python3 - <<'EOF'
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          manual_choice = os.environ.get("INPUT_UPDATE_TYPE", "auto").strip().lower()
+          ref_type = os.environ.get("GH_REF_TYPE", "branch").strip().lower()
+
+          def has_valid_apk_baseline():
+              for candidate in ("version.json", "app-version.json"):
+                  p = Path(candidate)
+                  if p.exists():
+                      try:
+                          data = json.loads(p.read_text(encoding="utf-8"))
+                          code = data.get("latest_version_code")
+                          url = str(data.get("download_url", "")).strip()
+                          if isinstance(code, int) and code > 0 and url.startswith("https://"):
+                              return True
+                      except Exception:
+                          pass
+              return False
+
+          changed_files = []
+          reason = ""
+          update_type = "apk"
+
+          if manual_choice in ("apk", "ota"):
+              update_type = manual_choice
+              reason = f"manual workflow_dispatch override ({manual_choice})"
+              if update_type == "ota" and not has_valid_apk_baseline():
+                  update_type = "apk"
+                  reason = "fallback to apk (no existing download_url in version.json yet)"
+          elif ref_type == "tag":
+              update_type = "apk"
+              reason = "git tag release always builds full APK"
+          elif not has_valid_apk_baseline():
+              update_type = "apk"
+              reason = "no existing APK baseline in version.json (initial release)"
+          else:
+              has_parent = subprocess.run(
+                  ["git", "rev-parse", "--verify", "HEAD~1"],
+                  stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL,
+              ).returncode == 0
+              if not has_parent:
+                  update_type = "apk"
+                  reason = "cannot compare with HEAD~1 (first commit or shallow history)"
+              else:
+                  diff_out = subprocess.check_output(
+                      ["git", "diff", "--name-only", "HEAD~1", "HEAD"],
+                      text=True,
+                      encoding="utf-8",
+                  )
+                  changed_files = [line.strip() for line in diff_out.splitlines() if line.strip()]
+                  native_patterns = [
+                      re.compile(r"^android/"),
+                      re.compile(r"^capacitor\.config(\..+)?$"),
+                      re.compile(r"^package(-lock)?\.json$"),
+                      re.compile(r"^\.github/workflows/build-apk\.yml$"),
+                  ]
+                  native_hits = [
+                      f for f in changed_files
+                      if any(pat.search(f) for pat in native_patterns)
+                  ]
+                  if not changed_files:
+                      update_type = "apk"
+                      reason = "empty diff fallback to apk"
+                  elif native_hits:
+                      update_type = "apk"
+                      reason = "native/dependencies/workflow files changed: " + ", ".join(native_hits[:5])
+                  else:
+                      update_type = "ota"
+                      reason = "web/UI assets only changed (" + str(len(changed_files)) + " file(s))"
+
+          gh_out = Path(os.environ["GITHUB_OUTPUT"])
+          with gh_out.open("a", encoding="utf-8") as f:
+              f.write(f"update_type={update_type}\n")
+              f.write(f"reason={reason}\n")
+
+          gh_env = Path(os.environ["GITHUB_ENV"])
+          with gh_env.open("a", encoding="utf-8") as f:
+              f.write(f"UPDATE_TYPE={update_type}\n")
+
+          Path("/tmp/changed_files.json").write_text(
+              json.dumps({"update_type": update_type, "reason": reason, "files": changed_files}, ensure_ascii=False, indent=2),
+              encoding="utf-8",
+          )
+          print(f"=== UPDATE_TYPE={update_type.upper()} ===")
+          print(f"Reason: {reason}")
+          if changed_files:
+              print("Changed files:")
+              for cf in changed_files[:30]:
+                  print(f"  - {cf}")
+          EOF
 
       - name: Compute dynamic release metadata
         id: release_meta
         env:
+          UPDATE_TYPE: ${{ steps.detect_update_type.outputs.update_type }}
           GH_REPO: ${{ github.repository }}
           GH_REF_NAME: ${{ github.ref_name }}
           GH_REF_TYPE: ${{ github.ref_type }}
@@ -63,6 +156,10 @@ jobs:
           import subprocess
           from pathlib import Path
 
+          update_type = os.environ.get("UPDATE_TYPE", "apk").strip().lower()
+          if update_type not in ("apk", "ota"):
+              update_type = "apk"
+
           repo = os.environ.get("GH_REPO", "").strip()
           ref_name = os.environ.get("GH_REF_NAME", "").strip()
           ref_type = os.environ.get("GH_REF_TYPE", "branch").strip()
@@ -72,11 +169,13 @@ jobs:
           if not re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$", repo):
               raise SystemExit(f"Invalid repository identifier: {repo!r}")
 
-          # Read previous version.json (if any) to ensure version_code strictly increases
+          # Read previous version.json (or app-version.json) to preserve / bump fields cleanly
           prev_code = 0
           prev_name = "1.0.0"
+          prev_web_version = 0
+          prev_download_url = ""
           prev_changelog = ""
-          vj_path = Path("version.json")
+          vj_path = Path("version.json") if Path("version.json").exists() else Path("app-version.json")
           if vj_path.exists():
               try:
                   vj = json.loads(vj_path.read_text(encoding="utf-8"))
@@ -84,45 +183,14 @@ jobs:
                       prev_code = vj["latest_version_code"]
                   if isinstance(vj.get("latest_version_name"), str) and vj["latest_version_name"].strip():
                       prev_name = vj["latest_version_name"].strip()
+                  if isinstance(vj.get("web_version"), int) and vj["web_version"] >= 0:
+                      prev_web_version = vj["web_version"]
+                  if isinstance(vj.get("download_url"), str) and vj["download_url"].strip():
+                      prev_download_url = vj["download_url"].strip()
                   if isinstance(vj.get("changelog"), str):
                       prev_changelog = vj["changelog"].strip()
               except Exception:
                   pass
-
-          # Monotonically increasing version code (works for any Android project)
-          next_code = max(run_number, prev_code + 1)
-
-          # Resolve base version name from: Git tag -> src/data/changelog.ts -> package.json -> previous version.json
-          version_name = ""
-          if ref_type == "tag" and ref_name:
-              version_name = ref_name.lstrip("vV").strip()
-
-          if not version_name:
-              cl_ts = Path("src/data/changelog.ts")
-              if cl_ts.exists():
-                  m = re.search(r"APP_VERSION\s*=\s*['\"]([^'\"]+)['\"]", cl_ts.read_text(encoding="utf-8"))
-                  if m:
-                      version_name = m.group(1).strip()
-
-          if not version_name:
-              pkg_json = Path("package.json")
-              if pkg_json.exists():
-                  try:
-                      pv = str(json.loads(pkg_json.read_text(encoding="utf-8")).get("version", "")).strip()
-                      if pv and pv != "0.0.0":
-                          version_name = pv
-                  except Exception:
-                      pass
-
-          if not version_name:
-              version_name = prev_name or f"1.0.{run_number}"
-
-          # Build safe URL/Git tag name
-          safe_ver = re.sub(r"[^A-Za-z0-9._-]", "-", version_name).strip("-") or f"1.0.{run_number}"
-          if ref_type == "tag" and ref_name:
-              release_tag = re.sub(r"[^A-Za-z0-9._-]", "-", ref_name).strip("-")
-          else:
-              release_tag = f"v{safe_ver}-b{run_number}"
 
           # Build dynamic changelog from src/data/changelog.ts -> latest commit message -> previous changelog
           changelog_lines = []
@@ -162,30 +230,131 @@ jobs:
           changelog = "\n".join(changelog_lines) if changelog_lines else (prev_changelog or "تحسينات عامة وإصلاحات في الأداء.")
           version_json_url = f"https://raw.githubusercontent.com/{repo}/main/version.json"
 
-          # Persist computed values for build + release steps
+          if update_type == "ota":
+              # OTA mode: keep APK version_code, version_name, and download_url untouched; increment web_version by +1
+              next_code = prev_code if prev_code > 0 else max(run_number, 1)
+              version_name = prev_name or "1.0.0"
+              web_version = prev_web_version + 1
+              release_tag = f"ota-v{web_version}-c{next_code}"
+          else:
+              # APK mode: increment latest_version_code by +1 and reset web_version to 0 for the fresh embedded web bundle
+              next_code = max(run_number, prev_code + 1)
+              web_version = 0
+
+              version_name = ""
+              if ref_type == "tag" and ref_name:
+                  version_name = ref_name.lstrip("vV").strip()
+
+              if not version_name and cl_ts.exists():
+                  m = re.search(r"APP_VERSION\s*=\s*['\"]([^'\"]+)['\"]", cl_ts.read_text(encoding="utf-8"))
+                  if m:
+                      version_name = m.group(1).strip()
+
+              if not version_name:
+                  pkg_json = Path("package.json")
+                  if pkg_json.exists():
+                      try:
+                          pv = str(json.loads(pkg_json.read_text(encoding="utf-8")).get("version", "")).strip()
+                          if pv and pv != "0.0.0":
+                              version_name = pv
+                      except Exception:
+                          pass
+
+              if not version_name:
+                  version_name = prev_name or f"1.0.{run_number}"
+
+              safe_ver = re.sub(r"[^A-Za-z0-9._-]", "-", version_name).strip("-") or f"1.0.{run_number}"
+              if ref_type == "tag" and ref_name:
+                  release_tag = re.sub(r"[^A-Za-z0-9._-]", "-", ref_name).strip("-")
+              else:
+                  release_tag = f"v{safe_ver}-b{run_number}"
+
           meta = {
+              "update_type": update_type,
               "version_code": next_code,
               "version_name": version_name,
+              "web_version": web_version,
               "release_tag": release_tag,
               "changelog": changelog,
               "version_json_url": version_json_url,
+              "prev_download_url": prev_download_url,
               "repo": repo,
           }
           Path("/tmp/release_meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
           gh_out = Path(os.environ["GITHUB_OUTPUT"])
           with gh_out.open("a", encoding="utf-8") as f:
+              f.write(f"update_type={update_type}\n")
               f.write(f"version_code={next_code}\n")
               f.write(f"version_name={version_name}\n")
+              f.write(f"web_version={web_version}\n")
               f.write(f"release_tag={release_tag}\n")
               f.write(f"version_json_url={version_json_url}\n")
-          print(f"Prepared release metadata: tag={release_tag} version={version_name} ({next_code})")
+          print(
+              f"Prepared {update_type.upper()} metadata: tag={release_tag} "
+              f"app={version_name} ({next_code}) web_version={web_version}"
+          )
           EOF
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --legacy-peer-deps
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Package web bundle (dist-web.zip)
+        run: |
+          rm -rf dist/assets/aistudio dist-web.zip
+          python3 - <<'EOF'
+          import zipfile
+          from pathlib import Path
+
+          dist_dir = Path("dist")
+          if not dist_dir.exists():
+              raise SystemExit("dist/ directory not found after npm run build")
+
+          out_zip = Path("dist-web.zip")
+          file_count = 0
+          with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
+              for path in sorted(dist_dir.rglob("*")):
+                  if path.is_file():
+                      zf.write(path, path.relative_to(dist_dir).as_posix())
+                      file_count += 1
+          size_kb = out_zip.stat().st_size / 1024
+          print(f"Packaged dist-web.zip ({file_count} files, {size_kb:.1f} KB)")
+          EOF
+
+      - name: Upload Web OTA bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: miqat-dist-web
+          path: dist-web.zip
+
+      - name: Setup Java 21
+        if: steps.detect_update_type.outputs.update_type == 'apk'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Setup Capacitor Android
+        if: steps.detect_update_type.outputs.update_type == 'apk'
+        run: |
+          npm install --legacy-peer-deps @capacitor/core @capacitor/cli @capacitor/android
+          npx cap init "Miqat" "com.miqat.prayer" --web-dir dist
+          npx cap add android
+
       - name: Configure Arabic name, safe-area insets, background alarms and permissions
+        if: steps.detect_update_type.outputs.update_type == 'apk'
         env:
           META_VERSION_CODE: ${{ steps.release_meta.outputs.version_code }}
           META_VERSION_NAME: ${{ steps.release_meta.outputs.version_name }}
+          META_WEB_VERSION: ${{ steps.release_meta.outputs.web_version }}
           META_VERSION_JSON_URL: ${{ steps.release_meta.outputs.version_json_url }}
         run: |
           python3 - <<'EOF'
@@ -200,10 +369,12 @@ jobs:
           s = s.replace(">Miqat<", ">ميقات<")
           strings_path.write_text(s, encoding="utf-8")
 
-          # Sync versionCode / versionName and VERSION_JSON_URL from computed release metadata
+          # Sync versionCode / versionName / WEB_VERSION and VERSION_JSON_URL from computed release metadata
           raw_code = os.environ.get("META_VERSION_CODE", "").strip()
           version_code = int(raw_code) if raw_code.isdigit() and int(raw_code) > 0 else 1
           version_name = os.environ.get("META_VERSION_NAME", "1.0.0").strip() or "1.0.0"
+          raw_web_ver = os.environ.get("META_WEB_VERSION", "0").strip()
+          web_version = int(raw_web_ver) if raw_web_ver.isdigit() else 0
           version_json_url = os.environ.get("META_VERSION_JSON_URL", "").strip()
 
           if not re.match(r"^https://raw\.githubusercontent\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/main/version\.json$", version_json_url):
@@ -218,7 +389,7 @@ jobs:
               g = re.sub(r"versionCode\s+\d+", f"versionCode {version_code}", g, count=1)
               g = re.sub(
                   r'versionName\s+"[^"]*"',
-                  f'versionName "{safe_version_name}"\n        buildConfigField "String", "VERSION_JSON_URL", "\\"{safe_version_url}\\""',
+                  f'versionName "{safe_version_name}"\n        buildConfigField "int", "WEB_VERSION", "{web_version}"\n        buildConfigField "String", "VERSION_JSON_URL", "\\"{safe_version_url}\\""',
                   g,
                   count=1,
               )
@@ -5165,6 +5336,7 @@ jobs:
           EOF
 
       - name: Generate legacy launcher PNG icons
+        if: steps.detect_update_type.outputs.update_type == 'apk'
         run: |
           if [ -f public/favicon.svg ]; then
             sudo apt-get -qq update >/dev/null 2>&1 || true
@@ -5182,6 +5354,7 @@ jobs:
           fi
 
       - name: Sync and build signed APK
+        if: steps.detect_update_type.outputs.update_type == 'apk'
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -5211,57 +5384,89 @@ jobs:
           fi
 
       - name: Clean up temporary keystore
-        if: always()
+        if: always() && steps.detect_update_type.outputs.update_type == 'apk'
         run: rm -f android/app/release.keystore
 
-      - name: Prepare APK asset metadata for release
-        id: apk_asset
+      - name: Prepare release asset metadata and version.json
+        id: release_assets
         run: |
           python3 - <<'EOF'
           import json
           import os
           from pathlib import Path
 
-          apks = sorted(Path("apk-output").glob("*.apk"))
-          if not apks:
-              raise SystemExit("No APK found in apk-output/")
-          apk_file = apks[0]
-
           meta = json.loads(Path("/tmp/release_meta.json").read_text(encoding="utf-8"))
+          update_type = meta["update_type"]
           repo = meta["repo"]
           release_tag = meta["release_tag"]
-          download_url = f"https://github.com/{repo}/releases/download/{release_tag}/{apk_file.name}"
+
+          web_zip = Path("dist-web.zip")
+          if not web_zip.exists():
+              raise SystemExit("dist-web.zip not found!")
+          web_bundle_url = f"https://github.com/{repo}/releases/download/{release_tag}/dist-web.zip"
+
+          apk_path = ""
+          apk_name = ""
+          if update_type == "apk":
+              apks = sorted(Path("apk-output").glob("*.apk"))
+              if not apks:
+                  raise SystemExit("No APK found in apk-output/")
+              apk_file = apks[0]
+              apk_path = apk_file.as_posix()
+              apk_name = apk_file.name
+              download_url = f"https://github.com/{repo}/releases/download/{release_tag}/{apk_name}"
+              release_notes = (
+                  f"## الإصدار الكامل {meta['version_name']} ({meta['version_code']})\n\n"
+                  f"- نوع التحديث: **APK كامل + حزمة الويب**\n"
+                  f"- `web_version`: `{meta['web_version']}`\n\n"
+                  f"{meta['changelog']}\n"
+              )
+          else:
+              download_url = meta.get("prev_download_url", "").strip()
+              if not download_url:
+                  raise SystemExit("OTA mode requires an existing download_url in version.json")
+              release_notes = (
+                  f"## تحديث واجهة خفيف OTA v{meta['web_version']} (للإصدار {meta['version_name']})\n\n"
+                  f"- نوع التحديث: **OTA (ملف dist-web.zip فقط دون إعادة بناء APK)**\n"
+                  f"- `latest_version_code`: `{meta['version_code']}` (بدون تغيير)\n"
+                  f"- `web_version`: `{meta['web_version']}`\n\n"
+                  f"{meta['changelog']}\n"
+              )
 
           version_payload = {
               "latest_version_code": meta["version_code"],
               "latest_version_name": meta["version_name"],
+              "web_version": meta["web_version"],
               "changelog": meta["changelog"],
               "download_url": download_url,
+              "web_bundle_url": web_bundle_url,
           }
           Path("/tmp/version.next.json").write_text(
               json.dumps(version_payload, ensure_ascii=False, indent=2) + "\n",
               encoding="utf-8",
           )
-          Path("/tmp/release_notes.md").write_text(
-              f"## الإصدار {meta['version_name']} ({meta['version_code']})\n\n{meta['changelog']}\n",
-              encoding="utf-8",
-          )
+          Path("/tmp/release_notes.md").write_text(release_notes, encoding="utf-8")
 
           gh_out = Path(os.environ["GITHUB_OUTPUT"])
           with gh_out.open("a", encoding="utf-8") as f:
-              f.write(f"apk_path={apk_file.as_posix()}\n")
-              f.write(f"apk_name={apk_file.name}\n")
+              f.write(f"apk_path={apk_path}\n")
+              f.write(f"apk_name={apk_name}\n")
               f.write(f"download_url={download_url}\n")
-          print(f"Prepared release asset: {apk_file.name} -> {download_url}")
+              f.write(f"web_bundle_url={web_bundle_url}\n")
+
+          print(f"Prepared {update_type.upper()} version.json:")
+          print(json.dumps(version_payload, ensure_ascii=False, indent=2))
           EOF
 
       - name: Upload APK artifact
+        if: steps.detect_update_type.outputs.update_type == 'apk'
         uses: actions/upload-artifact@v4
         with:
           name: miqat-apk
           path: apk-output/*.apk
 
-      - name: Publish GitHub Release with APK
+      - name: Publish GitHub Release (Full APK + Web Bundle)
+        if: steps.detect_update_type.outputs.update_type == 'apk'
         uses: softprops/action-gh-release@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -5269,14 +5474,31 @@ jobs:
           tag_name: ${{ steps.release_meta.outputs.release_tag }}
           name: "Release ${{ steps.release_meta.outputs.version_name }} (${{ steps.release_meta.outputs.version_code }})"
           body_path: /tmp/release_notes.md
-          files: ${{ steps.apk_asset.outputs.apk_path }}
+          files: |
+            ${{ steps.release_assets.outputs.apk_path }}
+            dist-web.zip
           make_latest: "true"
+          generate_release_notes: false
+
+      - name: Publish GitHub Release (OTA Web Bundle Only)
+        if: steps.detect_update_type.outputs.update_type == 'ota'
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tag_name: ${{ steps.release_meta.outputs.release_tag }}
+          name: "OTA Web v${{ steps.release_meta.outputs.web_version }} (App ${{ steps.release_meta.outputs.version_name }})"
+          body_path: /tmp/release_notes.md
+          files: dist-web.zip
+          make_latest: "false"
           generate_release_notes: false
 
       - name: Update version.json and push to main
         env:
+          UPDATE_TYPE: ${{ steps.detect_update_type.outputs.update_type }}
           META_VERSION_NAME: ${{ steps.release_meta.outputs.version_name }}
           META_VERSION_CODE: ${{ steps.release_meta.outputs.version_code }}
+          META_WEB_VERSION: ${{ steps.release_meta.outputs.web_version }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -5293,10 +5515,54 @@ jobs:
             exit 0
           fi
 
-          git commit -m "chore(release): update version.json to ${META_VERSION_NAME} (${META_VERSION_CODE}) [skip ci]"
+          git commit -m "chore(release): update version.json (${UPDATE_TYPE}: v${META_VERSION_NAME} code=${META_VERSION_CODE} web=${META_WEB_VERSION}) [skip ci]"
           if ! git push origin HEAD:main; then
             git fetch origin main --depth=20
             git rebase origin/main
             git push origin HEAD:main
           fi
+
+      - name: Write build summary
+        if: success()
+        env:
+          UPDATE_TYPE: ${{ steps.detect_update_type.outputs.update_type }}
+          DETECT_REASON: ${{ steps.detect_update_type.outputs.reason }}
+          META_VERSION_NAME: ${{ steps.release_meta.outputs.version_name }}
+          META_VERSION_CODE: ${{ steps.release_meta.outputs.version_code }}
+          META_WEB_VERSION: ${{ steps.release_meta.outputs.web_version }}
+          RELEASE_TAG: ${{ steps.release_meta.outputs.release_tag }}
+          DOWNLOAD_URL: ${{ steps.release_assets.outputs.download_url }}
+          WEB_BUNDLE_URL: ${{ steps.release_assets.outputs.web_bundle_url }}
+        run: |
+          python3 - <<'EOF'
+          import os
+          from pathlib import Path
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY", "")
+          if not summary_path:
+              raise SystemExit(0)
+
+          rows = [
+              ("نوع التحديث (`UPDATE_TYPE`)", f"`{os.environ.get('UPDATE_TYPE', '')}`"),
+              ("سبب الاختيار", os.environ.get("DETECT_REASON", "")),
+              ("Release Tag", f"`{os.environ.get('RELEASE_TAG', '')}`"),
+              ("إصدار التطبيق (`latest_version_name`)", f"`{os.environ.get('META_VERSION_NAME', '')}`"),
+              ("رقم البناء (`latest_version_code`)", f"`{os.environ.get('META_VERSION_CODE', '')}`"),
+              ("إصدار الواجهة (`web_version`)", f"`{os.environ.get('META_WEB_VERSION', '')}`"),
+              ("رابط APK (`download_url`)", os.environ.get("DOWNLOAD_URL", "")),
+              ("رابط حزمة الويب (`web_bundle_url`)", os.environ.get("WEB_BUNDLE_URL", "")),
+          ]
+          lines = [
+              "## نتيجة البناء التلقائي — ميقات",
+              "",
+              "| الحقل | القيمة |",
+              "| --- | --- |",
+          ]
+          for label, val in rows:
+              lines.append(f"| **{label}** | {val} |")
+
+          with Path(summary_path).open("a", encoding="utf-8") as f:
+              f.write("\n".join(lines) + "\n")
+          EOF
+
 
