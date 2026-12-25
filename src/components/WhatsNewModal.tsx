@@ -35,7 +35,7 @@ export function WhatsNewModal({ open, onAcknowledge }: WhatsNewModalProps) {
             ما الجديد في هذا التحديث؟
           </h2>
           <p className="text-xs text-[#cce7df] mt-1.5 leading-relaxed">
-            {LATEST_RELEASE_DATE} — إليك أبرز الإضافات والتعديلات في ميقات
+            {LATEST_RELEASE_DATE} — إليك ما أضيف في هذا التحديث الأخير فقط
           </p>
         </div>
 

@@ -192,16 +192,18 @@ jobs:
               except Exception:
                   pass
 
-          # Build dynamic changelog from src/data/changelog.ts -> latest commit message -> previous changelog
+          # Build dynamic changelog strictly from LATEST_RELEASE_NOTES in src/data/changelog.ts -> latest commit message
           changelog_lines = []
           cl_ts = Path("src/data/changelog.ts")
           if cl_ts.exists():
-              text = cl_ts.read_text(encoding="utf-8")
+              full_text = cl_ts.read_text(encoding="utf-8")
+              notes_block = re.search(r"LATEST_RELEASE_NOTES\b[^=]*=\s*\[([\s\S]*?)\];", full_text)
+              text = notes_block.group(1) if notes_block else full_text
               item_pairs = re.findall(
                   r"title\s*:\s*(['\"])((?:\\.|(?!\1).)*)\1[\s\S]*?desc\s*:\s*(['\"])((?:\\.|(?!\3).)*)\3",
                   text,
               )
-              for _, raw_t, _, raw_d in item_pairs[:8]:
+              for _, raw_t, _, raw_d in item_pairs:
                   clean_t = raw_t.replace("\\'", "'").replace('\\"', '"').strip()
                   clean_d = raw_d.replace("\\'", "'").replace('\\"', '"').strip()
                   if clean_t and clean_d:
@@ -210,7 +212,7 @@ jobs:
                       changelog_lines.append(f"• {clean_t}")
               if not changelog_lines:
                   titles = re.findall(r"title\s*:\s*['\"]([^'\"]+)['\"]", text)
-                  for t in titles[:8]:
+                  for t in titles:
                       clean = t.strip()
                       if clean:
                           changelog_lines.append(f"• {clean}")
