@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Bell, Clock, Square, Volume2, X } from 'lucide-react';
+import { Bell, Clock, RefreshCw, Square, Volume2, X } from 'lucide-react';
+import { APP_VERSION } from '../data/changelog';
 import { CALCULATION_METHODS, getRegionalFirstAdhanDelays } from '../data/cities';
 import { AUDIO_PRESETS, DUA_PRESETS, IQAMAH_PRESETS } from '../lib/adhanAudio';
+import { hasNativeUpdater, triggerNativeUpdateCheck } from '../lib/deviceBridge';
 import { PRAYER_LABELS, PRAYER_ORDER } from '../lib/prayerCalc';
 import type {
   AppSettings,
@@ -137,7 +139,13 @@ export function SettingsModal({
     body.style.right = '0';
     body.style.width = '100%';
 
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+
     return () => {
+      window.removeEventListener('keydown', onKeyDown);
       html.style.overflow = prevHtmlOverflow;
       html.style.overscrollBehavior = prevHtmlOverscroll;
       body.style.overflow = prevBodyOverflow;
@@ -148,13 +156,13 @@ export function SettingsModal({
       body.style.width = prevBodyWidth;
       window.scrollTo(0, scrollY);
     };
-  }, [open]);
+  }, [open, onClose]);
 
   if (!open) return null;
 
   return (
     <div
-      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs p-0 sm:p-4 touch-none overscroll-none"
+      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/62 sm:backdrop-blur-xs p-0 sm:p-4 touch-none overscroll-none"
       role="dialog"
       aria-modal="true"
       aria-label="إعدادات التطبيق"
@@ -806,6 +814,26 @@ export function SettingsModal({
                       </div>
                     );
                   })}
+                </div>
+                <div className="pt-3 border-t border-[#eceae4] dark:border-[#202a34] flex items-center justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-semibold text-[#16221f] dark:text-[#eef2f0] tabular-nums">
+                      تطبيق ميقات · الإصدار {APP_VERSION}
+                    </div>
+                    <p className="text-[11px] text-[#6d7a75] dark:text-[#8495a1] mt-0.5">
+                      التحديثات تصل تلقائياً داخل التطبيق
+                    </p>
+                  </div>
+                  {hasNativeUpdater() && (
+                    <button
+                      type="button"
+                      onClick={() => triggerNativeUpdateCheck()}
+                      className="min-h-[38px] px-3.5 py-2 rounded-xl bg-[#0f5c4d]/10 hover:bg-[#0f5c4d]/18 dark:bg-[#2ea88e]/16 dark:hover:bg-[#2ea88e]/25 text-[#0f5c4d] dark:text-[#66d9be] text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>التحقق من التحديث</span>
+                    </button>
+                  )}
                 </div>
               </section>
               </div>

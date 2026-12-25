@@ -122,6 +122,20 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
     usingAbsoluteRef.current = false;
     setSensorNote('جاري تشغيل البوصلة... ضع الهاتف أفقياً.');
 
+    let cancelled = false;
+    let rafId: number | null = null;
+    let lastFlushMs = 0;
+    let pendingSmoothed: number | null = null;
+    let pendingMod: number | null = null;
+
+    const flushCompassUi = () => {
+      rafId = null;
+      if (cancelled || pendingSmoothed === null || pendingMod === null) return;
+      lastFlushMs = performance.now();
+      setSmoothRotation(pendingSmoothed);
+      setDeviceHeading(pendingMod);
+    };
+
     const applyHeading = (rawHeading: number) => {
       if (Number.isNaN(rawHeading)) return;
       const normalized = ((rawHeading % 360) + 360) % 360;
@@ -129,6 +143,9 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
       if (!gotReadingRef.current) {
         gotReadingRef.current = true;
         unwrappedRef.current = normalized;
+        pendingSmoothed = normalized;
+        pendingMod = normalized;
+        lastFlushMs = performance.now();
         setDeviceHeading(normalized);
         setSmoothRotation(normalized);
         setSensorNote(
@@ -142,12 +159,17 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
       const prev = unwrappedRef.current ?? normalized;
       const prevMod = ((prev % 360) + 360) % 360;
       const delta = ((normalized - prevMod + 540) % 360) - 180;
-      // Ignore tiny micro-noise (< 0.4°) and smooth smoothly (prevents jitter & 360° spin-back)
-      if (Math.abs(delta) < 0.4) return;
+      // Ignore tiny micro-noise (< 0.45°) and smooth gently (prevents jitter & 360° spin-back)
+      if (Math.abs(delta) < 0.45) return;
       const smoothed = prev + delta * 0.25;
       unwrappedRef.current = smoothed;
-      setSmoothRotation(smoothed);
-      setDeviceHeading(((smoothed % 360) + 360) % 360);
+      pendingSmoothed = smoothed;
+      pendingMod = ((smoothed % 360) + 360) % 360;
+
+      const nowMs = performance.now();
+      if (rafId === null && nowMs - lastFlushMs >= 32) {
+        rafId = window.requestAnimationFrame(flushCompassUi);
+      }
     };
 
     const handleAbsolute = (event: DeviceOrientationEvent) => {
@@ -181,7 +203,6 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
       }
     };
 
-    let cancelled = false;
     const attach = () => {
       window.addEventListener('deviceorientationabsolute', handleAbsolute as EventListener, true);
       window.addEventListener('deviceorientation', handleStandard as EventListener, true);
@@ -213,6 +234,7 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
 
     return () => {
       cancelled = true;
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
       window.clearTimeout(timeoutId);
       window.removeEventListener('deviceorientationabsolute', handleAbsolute as EventListener, true);
       window.removeEventListener('deviceorientation', handleStandard as EventListener, true);

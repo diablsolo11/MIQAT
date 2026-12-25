@@ -52,6 +52,7 @@ interface MiqatNativeBridge {
   ) => void;
   getAppVersionCode?: () => number;
   getAppVersionName?: () => string;
+  checkForUpdate?: () => void;
 }
 
 declare global {
@@ -291,4 +292,22 @@ export function getNativeVersionName(): string | null {
     // ignore
   }
   return null;
+}
+
+/** True when running inside the Android APK with in-app self-updater available. */
+export function hasNativeUpdater(): boolean {
+  return typeof window !== 'undefined' && typeof window.MiqatNative?.checkForUpdate === 'function';
+}
+
+/** Triggers a manual check for a newer APK release via the native Android AppUpdater. */
+export function triggerNativeUpdateCheck(): boolean {
+  try {
+    if (typeof window.MiqatNative?.checkForUpdate === 'function') {
+      window.MiqatNative.checkForUpdate();
+      return true;
+    }
+  } catch {
+    // ignore
+  }
+  return false;
 }

@@ -1536,7 +1536,7 @@ export default function App() {
   return (
     <div className="min-h-[100dvh] flex flex-col bg-[#f6f6f2] dark:bg-[#0b1116] text-[#16221f] dark:text-[#eef2f0] transition-colors">
       {/* Top Bar Contract: 3 zones — wordmark, single-line nav links, 1 primary action */}
-      <header className="sticky top-0 z-30 pt-safe bg-[#f6f6f2]/90 dark:bg-[#0b1116]/90 backdrop-blur-md border-b border-[#e8e6df] dark:border-[#1c252f]">
+      <header className="sticky top-0 z-30 pt-safe bg-[#f6f6f2]/96 dark:bg-[#0b1116]/96 sm:bg-[#f6f6f2]/90 sm:dark:bg-[#0b1116]/90 sm:backdrop-blur-md border-b border-[#e8e6df] dark:border-[#1c252f]">
         <div className="max-w-6xl mx-auto h-14 sm:h-16 px-3 sm:px-6 flex items-center justify-between gap-4 sm:gap-8">
           {/* Zone 1: Single text wordmark */}
           <button
@@ -1656,7 +1656,7 @@ export default function App() {
 
       {/* Mobile Bottom Tab Bar (Thumb Zone) */}
       <nav
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 pt-1.5 pb-safe bg-white/95 dark:bg-[#111820]/95 backdrop-blur-md border-t border-[#e6e4de] dark:border-[#1f2933] grid grid-cols-2"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 pt-1.5 pb-safe bg-white/98 dark:bg-[#111820]/98 border-t border-[#e6e4de] dark:border-[#1f2933] grid grid-cols-2"
         aria-label="شريط التنقل السفلي"
       >
         {NAV_ITEMS.map((item) => {

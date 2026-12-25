@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { LocateFixed, Search, X } from 'lucide-react';
 import { ALGERIAN_WILAYAS, WORLD_CITIES } from '../data/cities';
 import {
@@ -35,6 +35,64 @@ export function CityPickerModal({ open, currentCity, onClose, onSelectCity }: Ci
     );
   }, [query, scope]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+
+    // Prevent background scroll when CityPicker is opened standalone (not stacked on SettingsModal)
+    const body = document.body;
+    const html = document.documentElement;
+    const alreadyLocked = body.style.position === 'fixed';
+    let scrollY = 0;
+    let prevBodyOverflow = '';
+    let prevBodyPosition = '';
+    let prevBodyTop = '';
+    let prevBodyLeft = '';
+    let prevBodyRight = '';
+    let prevBodyWidth = '';
+    let prevHtmlOverflow = '';
+    let prevHtmlOverscroll = '';
+
+    if (!alreadyLocked) {
+      scrollY = window.scrollY || window.pageYOffset || 0;
+      prevBodyOverflow = body.style.overflow;
+      prevBodyPosition = body.style.position;
+      prevBodyTop = body.style.top;
+      prevBodyLeft = body.style.left;
+      prevBodyRight = body.style.right;
+      prevBodyWidth = body.style.width;
+      prevHtmlOverflow = html.style.overflow;
+      prevHtmlOverscroll = html.style.overscrollBehavior;
+
+      html.style.overflow = 'hidden';
+      html.style.overscrollBehavior = 'none';
+      body.style.overflow = 'hidden';
+      body.style.position = 'fixed';
+      body.style.top = `-${scrollY}px`;
+      body.style.left = '0';
+      body.style.right = '0';
+      body.style.width = '100%';
+    }
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      if (!alreadyLocked) {
+        html.style.overflow = prevHtmlOverflow;
+        html.style.overscrollBehavior = prevHtmlOverscroll;
+        body.style.overflow = prevBodyOverflow;
+        body.style.position = prevBodyPosition;
+        body.style.top = prevBodyTop;
+        body.style.left = prevBodyLeft;
+        body.style.right = prevBodyRight;
+        body.style.width = prevBodyWidth;
+        window.scrollTo(0, scrollY);
+      }
+    };
+  }, [open, onClose]);
+
   if (!open) return null;
 
   const handleDetectLocation = async () => {
@@ -55,7 +113,7 @@ export function CityPickerModal({ open, currentCity, onClose, onSelectCity }: Ci
 
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs p-0 sm:p-4 touch-none overscroll-none"
+      className="fixed inset-0 z-[70] flex items-end sm:items-center justify-center bg-black/62 sm:backdrop-blur-xs p-0 sm:p-4 touch-none overscroll-none"
       role="dialog"
       aria-modal="true"
       aria-label="اختيار المدينة أو الولاية"
@@ -97,7 +155,6 @@ export function CityPickerModal({ open, currentCity, onClose, onSelectCity }: Ci
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="ابحث بالاسم أو رقم الولاية (مثال: 16، وهران، قسنطينة)..."
                 className="w-full h-11 pr-10 pl-3 rounded-xl bg-[#f4f3ef] dark:bg-[#0d1319] border border-[#e6e4de] dark:border-[#25303c] text-sm placeholder:text-[#7c8883] dark:placeholder:text-[#71808c] focus:outline-none focus:border-[#0f5c4d] dark:focus:border-[#36b59a]"
-                autoFocus
               />
             </div>
 

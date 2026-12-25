@@ -90,6 +90,7 @@ export function PrayerTimesView({
           src={heroImg}
           alt={isNight ? 'مئذنة مسجد عند الغسق' : 'فناء مسجد مغاربي عند الفجر'}
           referrerPolicy="no-referrer"
+          decoding="async"
           className="absolute inset-0 w-full h-full object-cover object-center"
         />
         <div
@@ -186,12 +187,14 @@ export function PrayerTimesView({
               </span>
             </div>
 
-            {/* Subtle progress bar to next prayer */}
+            {/* Subtle GPU-composited progress bar to next prayer */}
             <div className="w-full max-w-sm pt-2">
               <div className="h-1.5 w-full rounded-full bg-white/20 overflow-hidden">
                 <div
-                  className="h-full bg-[#62c9b0] rounded-full transition-transform duration-500 origin-right"
-                  style={{ width: `${Math.max(4, nextPrayer.progressPercent)}%` }}
+                  className="h-full w-full bg-[#62c9b0] rounded-full transition-transform duration-500 ease-out origin-right will-change-transform"
+                  style={{
+                    transform: `scaleX(${Math.max(0.04, Math.min(1, nextPrayer.progressPercent / 100))})`,
+                  }}
                 />
               </div>
             </div>
@@ -407,21 +410,23 @@ export function PrayerTimesView({
                           {shortDate}
                         </div>
                       </td>
-                      <td className="py-2.5 sm:py-3.5 px-0.5 sm:px-1 text-center tabular-nums whitespace-nowrap text-[#2c3b36] dark:text-[#d5e0dc]">
-                        {applyMinuteOffset(day.timings.Fajr, settings.offsets.Fajr || 0)}
-                      </td>
-                      <td className="py-2.5 sm:py-3.5 px-0.5 sm:px-1 text-center tabular-nums whitespace-nowrap text-[#2c3b36] dark:text-[#d5e0dc]">
-                        {applyMinuteOffset(day.timings.Dhuhr, settings.offsets.Dhuhr || 0)}
-                      </td>
-                      <td className="py-2.5 sm:py-3.5 px-0.5 sm:px-1 text-center tabular-nums whitespace-nowrap text-[#2c3b36] dark:text-[#d5e0dc]">
-                        {applyMinuteOffset(day.timings.Asr, settings.offsets.Asr || 0)}
-                      </td>
-                      <td className="py-2.5 sm:py-3.5 px-0.5 sm:px-1 text-center tabular-nums whitespace-nowrap text-[#2c3b36] dark:text-[#d5e0dc]">
-                        {applyMinuteOffset(day.timings.Maghrib, settings.offsets.Maghrib || 0)}
-                      </td>
-                      <td className="py-2.5 sm:py-3.5 pl-2.5 pr-0.5 sm:pl-4 sm:pr-1 text-center tabular-nums whitespace-nowrap text-[#2c3b36] dark:text-[#d5e0dc]">
-                        {applyMinuteOffset(day.timings.Isha, settings.offsets.Isha || 0)}
-                      </td>
+                      {(['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'] as const).map((pKey, pIdx) => {
+                        const hhmm = applyMinuteOffset(day.timings[pKey], settings.offsets[pKey] || 0);
+                        const compactTime =
+                          settings.timeFormat === '12h'
+                            ? formatTimeDisplay(hhmm, '12h').replace(/\s*[صم]$/, '')
+                            : hhmm;
+                        return (
+                          <td
+                            key={pKey}
+                            className={`py-2.5 sm:py-3.5 ${
+                              pIdx === 4 ? 'pl-2.5 pr-0.5 sm:pl-4 sm:pr-1' : 'px-0.5 sm:px-1'
+                            } text-center tabular-nums whitespace-nowrap text-[#2c3b36] dark:text-[#d5e0dc]`}
+                          >
+                            {compactTime}
+                          </td>
+                        );
+                      })}
                     </tr>
                   );
                 })}

@@ -18,8 +18,8 @@ export function SplashScreen({ onDone }: SplashScreenProps) {
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-    const holdMs = prefersReduced ? 450 : 1850;
-    const exitMs = prefersReduced ? 180 : 480;
+    const holdMs = prefersReduced ? 350 : 1350;
+    const exitMs = prefersReduced ? 160 : 380;
 
     let doneTimer: number | undefined;
     const exitTimer = window.setTimeout(() => {
