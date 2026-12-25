@@ -59,6 +59,8 @@ interface MiqatNativeBridge {
   openInstallPermissionSettings?: () => void;
   pickAlarmRingtone?: (currentUri: string) => void;
   previewFajrAlarm?: (soundSpec: string) => void;
+  isFullScreenIntentGranted?: () => boolean;
+  requestFullScreenIntentPermission?: () => void;
 }
 
 export type NativeUpdateStatus =
@@ -422,4 +424,33 @@ export function previewNativeFajrAlarm(soundSpec: string): boolean {
     // ignore
   }
   return false;
+}
+
+/** True when running inside the Android APK with lock-screen full-screen permission controls. */
+export function hasNativeFullScreenControl(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.MiqatNative?.requestFullScreenIntentPermission === 'function'
+  );
+}
+
+/** Returns whether Android 14+ USE_FULL_SCREEN_INTENT is granted (always true on Android <= 13). */
+export function isFullScreenIntentGranted(): boolean {
+  try {
+    if (typeof window.MiqatNative?.isFullScreenIntentGranted === 'function') {
+      return Boolean(window.MiqatNative.isFullScreenIntentGranted());
+    }
+  } catch {
+    // ignore
+  }
+  return true;
+}
+
+/** Opens Android's Full-Screen Intent settings (Android 14+) or App Info lock-screen settings. */
+export function requestFullScreenIntentPermission(): void {
+  try {
+    window.MiqatNative?.requestFullScreenIntentPermission?.();
+  } catch {
+    // ignore
+  }
 }

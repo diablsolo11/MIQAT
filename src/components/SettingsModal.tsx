@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlarmClock, Bell, Clock, Music2, RefreshCw, Square, Volume2, X } from 'lucide-react';
+import {
+  AlarmClock,
+  Bell,
+  Clock,
+  Maximize2,
+  Music2,
+  RefreshCw,
+  Square,
+  Volume2,
+  X,
+} from 'lucide-react';
 import { APP_VERSION } from '../data/changelog';
 import { CALCULATION_METHODS, getRegionalFirstAdhanDelays } from '../data/cities';
 import {
@@ -10,8 +20,11 @@ import {
 } from '../lib/adhanAudio';
 import {
   hasNativeAlarmRingtonePicker,
+  hasNativeFullScreenControl,
   hasNativeUpdater,
+  isFullScreenIntentGranted,
   pickNativeAlarmRingtone,
+  requestFullScreenIntentPermission,
   triggerNativeUpdateCheck,
 } from '../lib/deviceBridge';
 import { PRAYER_LABELS, PRAYER_ORDER } from '../lib/prayerCalc';
@@ -83,6 +96,21 @@ export function SettingsModal({
   const touchStartRef = useRef<{ x: number; y: number; active: boolean } | null>(null);
   const [dragOffsetPx, setDragOffsetPx] = useState(0);
   const [dragging, setDragging] = useState(false);
+  const [fullScreenGranted, setFullScreenGranted] = useState<boolean>(() =>
+    isFullScreenIntentGranted()
+  );
+
+  useEffect(() => {
+    if (!open || !hasNativeFullScreenControl()) return;
+    const refresh = () => setFullScreenGranted(isFullScreenIntentGranted());
+    refresh();
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [open]);
 
   const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     const t = e.touches[0];
@@ -929,6 +957,33 @@ export function SettingsModal({
                     );
                   })}
                 </div>
+                {hasNativeFullScreenControl() && (
+                  <div className="pt-3 border-t border-[#eceae4] dark:border-[#202a34] flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="text-xs font-semibold text-[#16221f] dark:text-[#eef2f0] flex items-center gap-1.5">
+                        <Maximize2 className="w-3.5 h-3.5 text-[#0f5c4d] dark:text-[#66d9be] shrink-0" />
+                        <span>الأذان بملء الشاشة عند إغلاق الهاتف</span>
+                      </div>
+                      <p className="text-[11px] text-[#6d7a75] dark:text-[#8495a1] mt-0.5 leading-relaxed">
+                        {fullScreenGranted
+                          ? 'مفعّل · تفتح شاشة الأذان تلقائياً فوق شاشة القفل، وللتحقق من صلاحية جهازك اضغط الإعدادات.'
+                          : 'يرجى تفعيل صلاحية «إشعارات ملء الشاشة» لفتح الأذان مباشرة والشاشة مغلقة.'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => requestFullScreenIntentPermission()}
+                      className={`min-h-[38px] px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                        fullScreenGranted
+                          ? 'bg-[#f3f2ed] hover:bg-[#e8e6df] dark:bg-[#1c2630] dark:hover:bg-[#25323f] text-[#16221f] dark:text-[#eef2f0]'
+                          : 'bg-[#0f5c4d] hover:bg-[#0c4b3f] dark:bg-[#22856f] dark:hover:bg-[#1d7360] text-white'
+                      }`}
+                    >
+                      {fullScreenGranted ? 'إعدادات القفل' : 'تفعيل الآن'}
+                    </button>
+                  </div>
+                )}
+
                 <div className="pt-3 border-t border-[#eceae4] dark:border-[#202a34] flex items-center justify-between gap-3">
                   <div>
                     <div className="text-xs font-semibold text-[#16221f] dark:text-[#eef2f0] tabular-nums">

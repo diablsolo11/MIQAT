@@ -1,4 +1,4 @@
-export const APP_VERSION = '2.6.4';
+export const APP_VERSION = '2.6.5';
 
 export interface ReleaseNoteItem {
   title: string;
@@ -8,6 +8,10 @@ export interface ReleaseNoteItem {
 export const LATEST_RELEASE_DATE = 'ديسمبر 2026';
 
 export const LATEST_RELEASE_NOTES: ReleaseNoteItem[] = [
+  {
+    title: 'فتح الأذان بملء الشاشة مباشرة والشاشة منطفئة أو مغلقة',
+    desc: 'تم تحسين نظام الإشعارات عالية الأولوية ومهمة شاشة الأذان المستقلة لتضيء الشاشة وتظهر واجهة الأذان ومنبه الفجر بملء الشاشة فور دخول الوقت حتى والهاتف مقفل، مع خيار تحقق سريع في الإعدادات.',
+  },
   {
     title: 'منبه الفجر المرتبط بمنبه الهاتف وبأصوات مستقلة',
     desc: 'أصبح منبه الفجر يعمل عبر قناة منبه الهاتف (حتى في الوضع الصامت أو خفض الوسائط) بنغمة منبه الهاتف أو اختيار أي نغمة من جهازك أو 3 نغمات استيقاظ هادئة دون أذان.',

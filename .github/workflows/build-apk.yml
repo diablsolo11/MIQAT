@@ -280,9 +280,12 @@ jobs:
                   <activity
                       android:name=".AdhanActivity"
                       android:exported="false"
-                      android:launchMode="singleTop"
+                      android:launchMode="singleInstance"
+                      android:taskAffinity=""
+                      android:excludeFromRecents="true"
                       android:screenOrientation="portrait"
                       android:showWhenLocked="true"
+                      android:showOnLockScreen="true"
                       android:turnScreenOn="true"
                       android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
                   <service
@@ -332,9 +335,12 @@ jobs:
                       <activity
                           android:name=".AdhanActivity"
                           android:exported="false"
-                          android:launchMode="singleTop"
+                          android:launchMode="singleInstance"
+                          android:taskAffinity=""
+                          android:excludeFromRecents="true"
                           android:screenOrientation="portrait"
                           android:showWhenLocked="true"
+                          android:showOnLockScreen="true"
                           android:turnScreenOn="true"
                           android:theme="@android:style/Theme.NoTitleBar.Fullscreen" />
                   """)
@@ -1753,7 +1759,8 @@ jobs:
                       fullScreenIntent.setFlags(
                           Intent.FLAG_ACTIVITY_NEW_TASK |
                           Intent.FLAG_ACTIVITY_CLEAR_TOP |
-                          Intent.FLAG_ACTIVITY_SINGLE_TOP
+                          Intent.FLAG_ACTIVITY_SINGLE_TOP |
+                          Intent.FLAG_ACTIVITY_NO_USER_ACTION
                       );
                       fullScreenIntent.putExtra("id", activeNotifId);
                       fullScreenIntent.putExtra("prayerLabel", prayerLabel != null && !prayerLabel.isEmpty() ? prayerLabel : title.replace("حان الآن وقت صلاة ", "").replace("الإقامة لصلاة ", ""));
@@ -1791,10 +1798,22 @@ jobs:
                   }
 
                   if (fullScreenIntent != null) {
+                      // Explicitly post via NotificationManager as well so Android 10-15 and OEMs (MIUI/OneUI/ColorOS)
+                      // immediately dispatch the fullScreenIntent when the screen is OFF or LOCKED.
+                      try {
+                          NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                          if (nm != null) {
+                              nm.notify(activeNotifId, notif);
+                          }
+                      } catch (Exception ignored) {
+                      }
+                      // Also attempt direct launch for unlocked/foreground or OEM-exempt states
                       try {
                           startActivity(fullScreenIntent);
                       } catch (Exception ignored) {
                       }
+                      // Safety backlight wake-up AFTER posting fullScreenIntent so we never suppress FSI detection
+                      silentHandler.postDelayed(() -> AlarmReceiver.wakeScreenBriefly(AlarmPlaybackService.this), 350L);
                   }
 
                   if (isFajrAlarm) {
@@ -1851,6 +1870,7 @@ jobs:
 
           public class AlarmReceiver extends BroadcastReceiver {
               public static final String CHANNEL_ID = "miqat_prayer_alerts_v2";
+              public static final String FULLSCREEN_CHANNEL_ID = "miqat_adhan_fullscreen_v3";
               private static final String LEGACY_CHANNEL_ID = "miqat_prayer_alerts";
               public static final String NEXT_CHANNEL_ID = "miqat_next_prayer";
               private static final int NEXT_NOTIF_ID = 9001;
@@ -1922,7 +1942,7 @@ jobs:
               }
 
               @SuppressWarnings("deprecation")
-              private static void wakeScreenBriefly(Context context) {
+              public static void wakeScreenBriefly(Context context) {
                   try {
                       PowerManager pm = (PowerManager) context.getSystemService(Context.POWER_SERVICE);
                       if (pm != null && !pm.isInteractive()) {
@@ -1931,7 +1951,7 @@ jobs:
                               "miqat:ScreenWake"
                           );
                           screenLock.setReferenceCounted(false);
-                          screenLock.acquire(4500L);
+                          screenLock.acquire(5000L);
                       }
                   } catch (Exception ignored) {
                   }
@@ -1968,8 +1988,25 @@ jobs:
                           channel.enableVibration(false);
                           channel.setVibrationPattern(null);
                           channel.enableLights(false);
+                          channel.setBypassDnd(true);
                           channel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
                           nm.createNotificationChannel(channel);
+                      }
+                      NotificationChannel fsChannel = nm.getNotificationChannel(FULLSCREEN_CHANNEL_ID);
+                      if (fsChannel == null) {
+                          fsChannel = new NotificationChannel(
+                              FULLSCREEN_CHANNEL_ID,
+                              "شاشة الأذان بملء الشاشة",
+                              NotificationManager.IMPORTANCE_HIGH
+                          );
+                          fsChannel.setDescription("عرض شاشة الأذان ومنبه الفجر بملء الشاشة عند إغلاق الهاتف");
+                          fsChannel.setSound(null, null);
+                          fsChannel.enableVibration(false);
+                          fsChannel.setVibrationPattern(null);
+                          fsChannel.enableLights(true);
+                          fsChannel.setBypassDnd(true);
+                          fsChannel.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
+                          nm.createNotificationChannel(fsChannel);
                       }
                   }
               }
@@ -2159,8 +2196,9 @@ jobs:
                       PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
                   );
 
+                  String targetChannel = fullScreenActivityIntent != null ? FULLSCREEN_CHANNEL_ID : CHANNEL_ID;
                   Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                      ? new Notification.Builder(context, CHANNEL_ID)
+                      ? new Notification.Builder(context, targetChannel)
                       : new Notification.Builder(context);
 
                   builder
@@ -2250,11 +2288,10 @@ jobs:
                   long wakeMs = showFullScreen ? 4000L : 2600L;
                   long releaseMs = showFullScreen ? 2500L : 1700L;
 
-                  // Hold CPU awake long enough for the 1s vibration pulse and full-screen wake-up
+                  // Hold CPU awake long enough for the vibration pulse and full-screen notification dispatch.
+                  // IMPORTANT: Do NOT wake the display BEFORE posting setFullScreenIntent — Android 10-15 only
+                  // auto-launches fullScreenIntent when the screen is still OFF or LOCKED!
                   acquireWakeLock(context, wakeMs);
-                  if (showFullScreen) {
-                      wakeScreenBriefly(context);
-                  }
                   if (isAdhan || isFajrAlarm) {
                       vibrateAdhan(context);
                   } else {
@@ -2913,6 +2950,8 @@ jobs:
                       );
                   }
                   setFinishOnTouchOutside(false);
+                  // Ensure display backlight wakes cleanly over the lock screen on all Android OEMs
+                  AlarmReceiver.wakeScreenBriefly(this);
               }
 
               private void readIntentExtras(Intent intent) {
@@ -4627,6 +4666,38 @@ jobs:
                   @JavascriptInterface
                   public void previewFajrAlarm(String soundSpec) {
                       AlarmPlaybackService.startFajrAlarmPreview(MainActivity.this, soundSpec);
+                  }
+
+                  @JavascriptInterface
+                  public boolean isFullScreenIntentGranted() {
+                      if (Build.VERSION.SDK_INT < 34) return true;
+                      try {
+                          NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+                          return nm == null || nm.canUseFullScreenIntent();
+                      } catch (Exception e) {
+                          return true;
+                      }
+                  }
+
+                  @JavascriptInterface
+                  public void requestFullScreenIntentPermission() {
+                      runOnUiThread(() -> {
+                          if (Build.VERSION.SDK_INT >= 34) {
+                              try {
+                                  Intent fsi = new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT);
+                                  fsi.setData(Uri.parse("package:" + getPackageName()));
+                                  startActivity(fsi);
+                                  return;
+                              } catch (Exception ignored) {
+                              }
+                          }
+                          try {
+                              Intent appInfo = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+                              appInfo.setData(Uri.parse("package:" + getPackageName()));
+                              startActivity(appInfo);
+                          } catch (Exception ignored) {
+                          }
+                      });
                   }
 
                   @JavascriptInterface
