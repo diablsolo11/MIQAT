@@ -108,20 +108,18 @@ export function PrayerTimesView({
     <div className="space-y-6 sm:space-y-8">
       {/* Sanctuary Hero Banner */}
       <section className="relative rounded-3xl overflow-hidden bg-[#10201d] min-h-[300px] sm:min-h-[380px] flex flex-col justify-between p-4 sm:p-8 lg:p-10 text-white">
-        {heroScenes.map((src, idx) => (
-          <img
-            key={src}
-            src={src}
-            alt=""
-            aria-hidden="true"
-            draggable={false}
-            referrerPolicy="no-referrer"
-            decoding="async"
-            className={`absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none transition-opacity duration-[2200ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${
-              idx % 2 === 0 ? 'adhan-ken-burns' : 'adhan-ken-burns-alt'
-            } ${idx === sceneIndex ? 'opacity-100 z-[1]' : 'opacity-0 z-0'}`}
-          />
-        ))}
+        <img
+          src={heroScenes[sceneIndex]}
+          alt=""
+          aria-hidden="true"
+          draggable={false}
+          referrerPolicy="no-referrer"
+          decoding="async"
+          className={`absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none transition-opacity duration-1000 ease-in-out opacity-100 z-[1] ${
+            sceneIndex % 2 === 0 ? 'adhan-ken-burns' : 'adhan-ken-burns-alt'
+          }`}
+          style={{ willChange: 'transform, opacity', transform: 'translateZ(0)' }}
+        />
         <div
           className="absolute inset-0 z-[2] bg-gradient-to-t from-[#091311]/92 via-[#0c1a17]/65 to-[#091311]/45 pointer-events-none"
           aria-hidden="true"

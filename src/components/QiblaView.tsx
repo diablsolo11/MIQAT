@@ -69,7 +69,6 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
   const cardinalAr = getCardinalDirectionAr(qiblaBearing);
 
   const [deviceHeading, setDeviceHeading] = useState<number | null>(null);
-  const [smoothRotation, setSmoothRotation] = useState<number>(0);
   const [manualHeading, setManualHeading] = useState<number>(0);
   const [sensorActive, setSensorActive] = useState<boolean>(() => {
     if (typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) return false;
@@ -81,6 +80,7 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
   const usingAbsoluteRef = useRef(false);
   const unwrappedRef = useRef<number | null>(null);
   const wasAlignedRef = useRef(false);
+  const compassRoseRef = useRef<SVGGElement | null>(null);
 
   const isUsingLiveSensor = sensorActive && deviceHeading !== null;
   const effectiveHeading = isUsingLiveSensor ? deviceHeading : manualHeading;
@@ -88,7 +88,6 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
   const relativeAngle = (qiblaBearing - effectiveHeading + 360) % 360;
   const deviationFromTop = Math.min(relativeAngle, 360 - relativeAngle);
   const isAligned = deviationFromTop <= 5;
-  const dialRotation = isUsingLiveSensor ? -smoothRotation : -manualHeading;
 
   // Keep gentle haptic pulse once each time user aligns with Qibla
   useEffect(() => {
@@ -124,17 +123,6 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
 
     let cancelled = false;
     let rafId: number | null = null;
-    let lastFlushMs = 0;
-    let pendingSmoothed: number | null = null;
-    let pendingMod: number | null = null;
-
-    const flushCompassUi = () => {
-      rafId = null;
-      if (cancelled || pendingSmoothed === null || pendingMod === null) return;
-      lastFlushMs = performance.now();
-      setSmoothRotation(pendingSmoothed);
-      setDeviceHeading(pendingMod);
-    };
 
     const applyHeading = (rawHeading: number) => {
       if (Number.isNaN(rawHeading)) return;
@@ -143,11 +131,10 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
       if (!gotReadingRef.current) {
         gotReadingRef.current = true;
         unwrappedRef.current = normalized;
-        pendingSmoothed = normalized;
-        pendingMod = normalized;
-        lastFlushMs = performance.now();
         setDeviceHeading(normalized);
-        setSmoothRotation(normalized);
+        if (compassRoseRef.current) {
+          compassRoseRef.current.style.transform = `rotate(${-normalized}deg)`;
+        }
         setSensorNote(
           usingAbsoluteRef.current
             ? 'البوصلة المباشرة تعمل الآن — وجّه أعلى الهاتف نحو الكعبة.'
@@ -159,16 +146,20 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
       const prev = unwrappedRef.current ?? normalized;
       const prevMod = ((prev % 360) + 360) % 360;
       const delta = ((normalized - prevMod + 540) % 360) - 180;
-      // Ignore tiny micro-noise (< 0.45°) and smooth gently (prevents jitter & 360° spin-back)
-      if (Math.abs(delta) < 0.45) return;
+      if (Math.abs(delta) < 0.4) return;
       const smoothed = prev + delta * 0.25;
       unwrappedRef.current = smoothed;
-      pendingSmoothed = smoothed;
-      pendingMod = ((smoothed % 360) + 360) % 360;
+      const finalMod = ((smoothed % 360) + 360) % 360;
 
-      const nowMs = performance.now();
-      if (rafId === null && nowMs - lastFlushMs >= 32) {
-        rafId = window.requestAnimationFrame(flushCompassUi);
+      if (rafId === null) {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = null;
+          if (cancelled) return;
+          setDeviceHeading(finalMod);
+          if (compassRoseRef.current) {
+            compassRoseRef.current.style.transform = `rotate(${-finalMod}deg)`;
+          }
+        });
       }
     };
 
@@ -198,7 +189,7 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
         return;
       }
 
-      if (!isAbsoluteSupportedOnAndroid() && typeof event.alpha === 'number') {
+      if (typeof event.alpha === 'number') {
         applyHeading(computeCompassHeading(event.alpha, event.beta, event.gamma));
       }
     };
@@ -298,12 +289,11 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
 
             {/* Rotating Compass Rose */}
             <g
+              ref={compassRoseRef}
               style={{
-                transform: `rotate(${dialRotation}deg)`,
+                transform: `rotate(${isUsingLiveSensor ? -deviceHeading! : -manualHeading}deg)`,
                 transformOrigin: '160px 160px',
-                transition: isUsingLiveSensor
-                  ? 'transform 60ms linear'
-                  : 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)',
+                willChange: 'transform',
               }}
             >
               {/* Tick marks every 15 degrees */}
@@ -470,6 +460,7 @@ export function QiblaView({ city, onOpenCityPicker }: QiblaViewProps) {
             decoding="async"
             referrerPolicy="no-referrer"
             className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none adhan-ken-burns"
+            style={{ willChange: 'transform', transform: 'translateZ(0)' }}
           />
           <div
             className="absolute inset-0 bg-gradient-to-t from-[#091114]/92 via-[#091114]/50 to-transparent"
