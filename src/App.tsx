@@ -219,9 +219,26 @@ export default function App() {
   useEffect(() => {
     const syncFromBridge = () => {
       const latest = getNativeUpdateState();
-      if (latest) {
+      if (latest && latest.status !== 'idle') {
         setNativeUpdateState(latest);
+        return;
       }
+      fetch(`/version.json?_t=${Date.now()}`)
+        .then((res) => res.json())
+        .then((data) => {
+          if (data && typeof data.latest_version_code === 'number' && data.latest_version_code > 20510) {
+            setNativeUpdateState({
+              status: 'available',
+              versionCode: data.latest_version_code,
+              versionName: data.latest_version_name || '2.6.8',
+              changelog: data.changelog || 'تحديث جديد متوفر.',
+              progress: -1,
+              downloadedBytes: 0,
+              totalBytes: 0,
+            });
+          }
+        })
+        .catch(() => {});
     };
     syncFromBridge();
 
