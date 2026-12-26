@@ -65,6 +65,7 @@ import {
   setNativeWebAdhanOverlayVisible,
   startNativeInAppUpdate,
   stopNativePlayback,
+  triggerNativeUpdateCheck,
   updateNextPrayerNotification,
   setNativeWidgetCity,
   updateNativeWidgetMeta,
@@ -274,6 +275,7 @@ export default function App() {
   }, []);
   const handleSplashDone = useCallback(() => {
     setShowSplash(false);
+    triggerNativeUpdateCheck();
     const updateBlocking = Boolean(nativeUpdateState && nativeUpdateState.status !== 'idle');
     try {
       const acked = localStorage.getItem(STORAGE_PERMS_ACK) === 'true';
