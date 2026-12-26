@@ -1,8 +1,8 @@
 {
   "latest_version_code": 20513,
   "latest_version_name": "2.6.8",
-  "web_version": 1,
+  "web_version": 2,
   "changelog": "• ظهور الأذان فوق التطبيقات الأخرى والشاشة المقفلة — تفتح شاشة الأذان بملء الشاشة تلقائياً عند دخول الوقت سواء كانت الشاشة منطفئة أو مقفلة أو كنت داخل تطبيق آخر، مع طلب الصلاحية مباشرة عند التحديث.\n• الخروج بزر الرجوع مع استمرار الأذان — عند الضغط على زر الرجوع الخاص بالهاتف تُغلق شاشة ملء الشاشة ويبقى صوت الأذان مشتغلاً في الخلفية.",
   "download_url": "https://github.com/diablsolo11/MIQAT/releases/download/v2.6.8-b35/miqat-release.apk",
-  "web_bundle_url": "https://github.com/diablsolo11/MIQAT/releases/download/ota-v1-c20513/dist-web.zip"
+  "web_bundle_url": "https://github.com/diablsolo11/MIQAT/releases/download/ota-v2-c20513/dist-web.zip"
 }
