@@ -2,7 +2,6 @@ import { Fragment, useEffect, useState } from 'react';
 import {
   Bell,
   BellOff,
-  BookOpen,
   Compass,
   LocateFixed,
   MapPin,
@@ -10,7 +9,6 @@ import {
   Volume2,
 } from 'lucide-react';
 import { CALCULATION_METHODS } from '../data/cities';
-import type { DuaCategoryId } from '../data/postPrayerDuas';
 import { AUDIO_PRESETS } from '../lib/adhanAudio';
 import { formatDetailedLocationAr } from '../lib/geolocation';
 import {
@@ -69,7 +67,6 @@ interface PrayerTimesViewProps {
   onOpenCityPicker: () => void;
   onDetectLocation: () => void;
   onOpenQibla: () => void;
-  onOpenDuas: (category?: DuaCategoryId) => void;
   onCycleAlert: (key: PrayerKey) => void;
   onToggleDuhaReminder: () => void;
 }
@@ -95,7 +92,6 @@ export function PrayerTimesView({
   onOpenCityPicker,
   onDetectLocation,
   onOpenQibla,
-  onOpenDuas,
   onCycleAlert,
   onToggleDuhaReminder,
 }: PrayerTimesViewProps) {
@@ -257,24 +253,14 @@ export function PrayerTimesView({
           </div>
 
           <div className="flex flex-col items-start lg:items-end gap-2">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={onOpenQibla}
-                className="min-h-[44px] px-4 sm:px-5 py-2.5 rounded-xl bg-white text-[#102923] hover:bg-[#eaf5f1] text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
-              >
-                <Compass className="w-4 h-4" />
-                <span className="tabular-nums">القبلة {Math.round(qiblaDegrees)}°</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => onOpenDuas('after_salam')}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white/14 hover:bg-white/22 text-white border border-white/20 text-sm font-medium inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
-              >
-                <BookOpen className="w-4 h-4" />
-                <span>أدعية بعد الصلاة</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={onOpenQibla}
+              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-white text-[#102923] hover:bg-[#eaf5f1] text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+            >
+              <Compass className="w-4 h-4" />
+              <span className="tabular-nums">القبلة {Math.round(qiblaDegrees)}°</span>
+            </button>
             <p className="text-xs text-white/75">
               الصوت الحالي:{' '}
               {AUDIO_PRESETS.find((p) => p.id === settings.audioPreset)?.labelAr ??
@@ -449,14 +435,6 @@ export function PrayerTimesView({
                           <span>
                             الأفضل {formatTimeDisplay(duhaWindow.bestHHMM, settings.timeFormat)}
                           </span>
-                          <span aria-hidden="true">·</span>
-                          <button
-                            type="button"
-                            onClick={() => onOpenDuas('duha_duas')}
-                            className="text-[#0f5c4d] dark:text-[#5ad4b8] font-medium hover:underline cursor-pointer"
-                          >
-                            أدعية الضحى
-                          </button>
                         </p>
                       </div>
 

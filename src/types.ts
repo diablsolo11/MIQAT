@@ -1,4 +1,4 @@
-export type TabId = 'times' | 'duas' | 'qibla';
+export type TabId = 'times' | 'qibla';
 
 export type PrayerKey = 'Fajr' | 'Sunrise' | 'Dhuhr' | 'Asr' | 'Maghrib' | 'Isha';
 
@@ -20,7 +20,15 @@ export type AudioPresetId =
 
 export type IqamahPresetId = 'makkah' | 'dughairi' | 'surayhi' | 'qassas' | 'dosari';
 
-export type DuaPresetId = 'classic' | 'afasy' | 'shaarawy';
+export type DuaPresetId =
+  | 'classic'
+  | 'afasy'
+  | 'shaarawy'
+  | 'ibrahimiyyah'
+  | 'ridha'
+  | 'khushu'
+  | 'mukhtasar'
+  | 'miaad';
 
 export type FajrAlarmSoundId = 'system_alarm' | 'dawn_chime' | 'classic_bell' | 'gentle_pulse';
 

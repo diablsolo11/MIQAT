@@ -2726,11 +2726,59 @@ jobs:
                   "وَصَلَّى اللَّهُ وَسَلَّمَ عَلَى سَيِّدِنَا وَمَوْلَانَا مُحَمَّدٍ وَعَلَى آلِهِ وَصَحْبِهِ أَجْمَعِينَ"
               };
 
+              private static final String[] DUA_IBRAHIMIYYAH_PHRASES = new String[]{
+                  "اللَّهُمَّ صَلِّ عَلَى مُحَمَّدٍ وَعَلَى آلِ مُحَمَّدٍ",
+                  "كَمَا صَلَّيْتَ عَلَى إِبْرَاهِيمَ وَعَلَى آلِ إِبْرَاهِيمَ",
+                  "وَبَارِكْ عَلَى مُحَمَّدٍ وَعَلَى آلِ مُحَمَّدٍ",
+                  "كَمَا بَارَكْتَ عَلَى إِبْرَاهِيمَ وَعَلَى آلِ إِبْرَاهِيمَ",
+                  "إِنَّكَ حَمِيدٌ مَجِيدٌ",
+                  "اللَّهُمَّ رَبَّ هَذِهِ الدَّعْوَةِ التَّامَّةِ",
+                  "وَالصَّلَاةِ الْقَائِمَةِ، آتِ مُحَمَّدًا الْوَسِيلَةَ وَالْفَضِيلَةَ",
+                  "وَابْعَثْهُ اللَّهُمَّ الْمَقَامَ الْمَحْمُودَ الَّذِي وَعَدْتَهُ"
+              };
+
+              private static final String[] DUA_RIDHA_PHRASES = new String[]{
+                  "اللَّهُمَّ رَبَّ هَذِهِ الدَّعْوَةِ التَّامَّةِ",
+                  "وَالصَّلَاةِ الْقَائِمَةِ",
+                  "آتِ مُحَمَّدًا الْوَسِيلَةَ وَالْفَضِيلَةَ",
+                  "وَابْعَثْهُ اللَّهُمَّ الْمَقَامَ الْمَحْمُودَ الَّذِي وَعَدْتَهُ",
+                  "رَضِينَا بِاللَّهِ رَبًّا",
+                  "وَبِالْإِسْلَامِ دِينًا",
+                  "وَبِمُحَمَّدٍ صَلَّى اللَّهُ عَلَيْهِ وَسَلَّمَ نَبِيًّا وَرَسُولًا"
+              };
+
+              private static final String[] DUA_KHUSHU_PHRASES = new String[]{
+                  "اللَّهُمَّ رَبَّ هَذِهِ الدَّعْوَةِ التَّامَّةِ",
+                  "وَالصَّلَاةِ الْقَائِمَةِ",
+                  "آتِ سَيِّدَنَا مُحَمَّدًا الْوَسِيلَةَ وَالْفَضِيلَةَ",
+                  "وَابْعَثْهُ اللَّهُمَّ الْمَقَامَ الْمَحْمُودَ الَّذِي وَعَدْتَهُ"
+              };
+
+              private static final String[] DUA_MUKHTASAR_PHRASES = new String[]{
+                  "اللَّهُمَّ رَبَّ هَذِهِ الدَّعْوَةِ التَّامَّةِ",
+                  "وَالصَّلَاةِ الْقَائِمَةِ",
+                  "آتِ مُحَمَّدًا الْوَسِيلَةَ وَالْفَضِيلَةَ",
+                  "وَابْعَثْهُ مَقَامًا مَحْمُودًا الَّذِي وَعَدْتَهُ"
+              };
+
+              private static final String[] DUA_MIAAD_PHRASES = new String[]{
+                  "اللَّهُمَّ رَبَّ هَذِهِ الدَّعْوَةِ التَّامَّةِ",
+                  "وَالصَّلَاةِ الْقَائِمَةِ",
+                  "آتِ مُحَمَّدًا الْوَسِيلَةَ وَالْفَضِيلَةَ",
+                  "وَابْعَثْهُ مَقَامًا مَحْمُودًا الَّذِي وَعَدْتَهُ",
+                  "إِنَّكَ لَا تُخْلِفُ الْمِيعَادَ"
+              };
+
               private static final double[] DUA_STARTS_CLASSIC = new double[]{1.0, 7.88, 11.73, 16.97};
               private static final double[] DUA_STARTS_AFASY = new double[]{0.68, 4.23, 6.84, 10.58};
               private static final double[] DUA_STARTS_SHAARAWY = new double[]{
                   1.77, 6.33, 9.53, 12.6, 16.33, 21.45, 23.99, 27.29, 30.17, 36.74, 42.95, 50.1, 51.9, 54.14, 56.86, 60.09, 62.5
               };
+              private static final double[] DUA_STARTS_IBRAHIMIYYAH = new double[]{0.89, 4.78, 9.19, 13.11, 18.38, 21.66, 25.04, 30.6};
+              private static final double[] DUA_STARTS_RIDHA = new double[]{1.13, 5.14, 7.96, 12.29, 17.38, 20.83, 24.13};
+              private static final double[] DUA_STARTS_KHUSHU = new double[]{1.18, 6.48, 10.5, 16.77};
+              private static final double[] DUA_STARTS_MUKHTASAR = new double[]{0.52, 4.45, 7.35, 11.4};
+              private static final double[] DUA_STARTS_MIAAD = new double[]{0.81, 4.53, 6.86, 10.32, 14.45};
 
               private final Handler uiHandler = new Handler(Looper.getMainLooper());
               private final PathInterpolator glideInterpolator = new PathInterpolator(0.22f, 1.0f, 0.36f, 1.0f);
@@ -2835,6 +2883,11 @@ jobs:
                   if (duaAsset != null) {
                       if (duaAsset.contains("afasy")) return DUA_STARTS_AFASY;
                       if (duaAsset.contains("shaarawy")) return DUA_STARTS_SHAARAWY;
+                      if (duaAsset.contains("ibrahimiyyah")) return DUA_STARTS_IBRAHIMIYYAH;
+                      if (duaAsset.contains("ridha")) return DUA_STARTS_RIDHA;
+                      if (duaAsset.contains("khushu")) return DUA_STARTS_KHUSHU;
+                      if (duaAsset.contains("mukhtasar")) return DUA_STARTS_MUKHTASAR;
+                      if (duaAsset.contains("miaad")) return DUA_STARTS_MIAAD;
                   }
                   return DUA_STARTS_CLASSIC;
               }
@@ -2843,6 +2896,11 @@ jobs:
                   if (duaAsset != null) {
                       if (duaAsset.contains("afasy")) return DUA_AFASY_PHRASES;
                       if (duaAsset.contains("shaarawy")) return DUA_SHAARAWY_PHRASES;
+                      if (duaAsset.contains("ibrahimiyyah")) return DUA_IBRAHIMIYYAH_PHRASES;
+                      if (duaAsset.contains("ridha")) return DUA_RIDHA_PHRASES;
+                      if (duaAsset.contains("khushu")) return DUA_KHUSHU_PHRASES;
+                      if (duaAsset.contains("mukhtasar")) return DUA_MUKHTASAR_PHRASES;
+                      if (duaAsset.contains("miaad")) return DUA_MIAAD_PHRASES;
                   }
                   return DUA_CLASSIC_PHRASES;
               }

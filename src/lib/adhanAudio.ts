@@ -280,6 +280,36 @@ export const DUA_PRESETS: DuaPreset[] = [
     subtitleAr: 'الدعاء الكامل الخاشع · يعمل دون إنترنت',
     url: '/audio/dua_shaarawy.mp3',
   },
+  {
+    id: 'ibrahimiyyah',
+    labelAr: 'دعاء بعد الأذان مع الصلاة الإبراهيمية',
+    subtitleAr: 'يبدأ بالصلاة الإبراهيمية ثم دعاء الوسيلة · يعمل دون إنترنت',
+    url: '/audio/dua_ibrahimiyyah.mp3',
+  },
+  {
+    id: 'ridha',
+    labelAr: 'دعاء بعد الأذان مع «رضينا بالله رباً»',
+    subtitleAr: 'صوت خاشع بصدى المسجد يختم بـ «رضينا بالله رباً» · يعمل دون إنترنت',
+    url: '/audio/dua_ridha.mp3',
+  },
+  {
+    id: 'khushu',
+    labelAr: 'دعاء بعد الأذان بصوت خاشع',
+    subtitleAr: 'صوت دافئ ومجوّد بصدى المسجد · يعمل دون إنترنت',
+    url: '/audio/dua_khushu.mp3',
+  },
+  {
+    id: 'mukhtasar',
+    labelAr: 'دعاء بعد الأذان بصوت هادئ ومختصر',
+    subtitleAr: 'تلاوة صافية وهادئة للصيغة المأثورة · يعمل دون إنترنت',
+    url: '/audio/dua_mukhtasar.mp3',
+  },
+  {
+    id: 'miaad',
+    labelAr: 'دعاء بزيادة «إنك لا تخلف الميعاد»',
+    subtitleAr: 'تسجيل واضح يختم بـ «إنك لا تخلف الميعاد» · يعمل دون إنترنت',
+    url: '/audio/dua_miaad.mp3',
+  },
 ];
 
 const PRE_PRAYER_AUDIO: Record<ObligatoryPrayerKey, string> = {

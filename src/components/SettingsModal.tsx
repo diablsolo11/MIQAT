@@ -913,13 +913,17 @@ export function SettingsModal({
                             {dua.subtitleAr}
                           </div>
                         </div>
-                        <Volume2
-                          className={`w-4 h-4 shrink-0 ${
-                            active
-                              ? 'text-[#0f5c4d] dark:text-[#5ad4b8]'
-                              : 'text-[#8b9893] dark:text-[#6e7e8a]'
-                          }`}
-                        />
+                        {playingThis ? (
+                          <Square className="w-4 h-4 shrink-0 text-[#0f5c4d] dark:text-[#5ad4b8]" />
+                        ) : (
+                          <Volume2
+                            className={`w-4 h-4 shrink-0 ${
+                              active
+                                ? 'text-[#0f5c4d] dark:text-[#5ad4b8]'
+                                : 'text-[#8b9893] dark:text-[#6e7e8a]'
+                            }`}
+                          />
+                        )}
                       </button>
                     );
                   })}
