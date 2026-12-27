@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BookOpen,
   Clock,
   Compass,
   Square,
@@ -8,12 +9,14 @@ import {
 import { AdhanOverlayModal, type AdhanOverlayState } from './components/AdhanOverlayModal';
 import { CityPickerModal } from './components/CityPickerModal';
 import { PermissionsIntroModal } from './components/PermissionsIntroModal';
+import { PostPrayerDuasView } from './components/PostPrayerDuasView';
 import { PrayerTimesView } from './components/PrayerTimesView';
 import { QiblaView } from './components/QiblaView';
 import { SettingsModal } from './components/SettingsModal';
 import { SplashScreen } from './components/SplashScreen';
 import { UpdateAvailableModal } from './components/UpdateAvailableModal';
 import { WhatsNewModal } from './components/WhatsNewModal';
+import type { DuaCategoryId } from './data/postPrayerDuas';
 import {
   ADHAN_DURATIONS_SEC,
   DUA_DURATIONS_SEC,
@@ -85,6 +88,7 @@ import {
   applyMinuteOffset,
   buildWeeklyOffline,
   calculatePrayerScheduleOffline,
+  computeDuhaWindow,
   computeQiblaBearing,
   fetchMonthlyFromAladhan,
   formatTimeDisplay,
@@ -129,6 +133,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   fajrFirstAdhanMinutesBefore: DEFAULT_FIRST_ADHAN.fajrFirst,
   jumuahFirstAdhanEnabled: false,
   jumuahFirstAdhanMinutesBefore: DEFAULT_FIRST_ADHAN.jumuahFirst,
+  duhaReminderEnabled: false,
+  duhaMinutesAfterSunrise: 15,
   duaAfterAdhanEnabled: true,
   duaPreset: 'classic',
   iqamahEnabled: true,
@@ -163,6 +169,7 @@ function readJson<T>(key: string, fallback: T): T {
 
 const NAV_ITEMS: { id: TabId; label: string; icon: typeof Clock }[] = [
   { id: 'times', label: 'المواقيت', icon: Clock },
+  { id: 'duas', label: 'الأدعية', icon: BookOpen },
   { id: 'qibla', label: 'القبلة', icon: Compass },
 ];
 
@@ -185,6 +192,7 @@ function isFridayDateKey(dateKey: string): boolean {
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<TabId>('times');
+  const [duasInitialCategory, setDuasInitialCategory] = useState<DuaCategoryId>('after_salam');
   const [city, setCity] = useState<CityLocation>(() => readJson(STORAGE_CITY, DEFAULT_CITY));
   const [settings, setSettings] = useState<AppSettings>(() => {
     const saved = readJson<Partial<AppSettings>>(STORAGE_SETTINGS, {});
@@ -197,6 +205,9 @@ export default function App() {
       ...saved,
       audioPreset: normalizedPreset,
       fajrAlarmSound: saved.fajrAlarmSound ?? DEFAULT_SETTINGS.fajrAlarmSound,
+      duhaReminderEnabled: saved.duhaReminderEnabled ?? DEFAULT_SETTINGS.duhaReminderEnabled,
+      duhaMinutesAfterSunrise:
+        saved.duhaMinutesAfterSunrise ?? DEFAULT_SETTINGS.duhaMinutesAfterSunrise,
       timeFormat: '24h',
       prePrayerEnabled: true,
       duaAfterAdhanEnabled: true,
@@ -645,6 +656,18 @@ export default function App() {
 
   const nightModeVisual = isNightTime(adjustedTodayTimings, cityNowParts.secondsSinceMidnight);
   const qiblaDegrees = useMemo(() => computeQiblaBearing(city.lat, city.lng), [city.lat, city.lng]);
+  const todayDuhaWindow = useMemo(
+    () =>
+      computeDuhaWindow(
+        adjustedTodayTimings.Sunrise,
+        adjustedTodayTimings.Dhuhr,
+        settings.duhaMinutesAfterSunrise
+      ),
+    [adjustedTodayTimings.Sunrise, adjustedTodayTimings.Dhuhr, settings.duhaMinutesAfterSunrise]
+  );
+  const isDuhaNow =
+    cityNowParts.secondsSinceMidnight >= todayDuhaWindow.startSec &&
+    cityNowParts.secondsSinceMidnight < todayDuhaWindow.endSec;
 
   const cityClockLabel = formatTimeDisplay(
     `${String(cityNowParts.hour).padStart(2, '0')}:${String(cityNowParts.minute).padStart(2, '0')}`,
@@ -974,6 +997,30 @@ export default function App() {
           });
         }
       }
+
+      // 7. Optional Duha Prayer Reminder (after Sunrise)
+      if (settings.duhaReminderEnabled) {
+        const sunriseBase = applyMinuteOffset(day.timings.Sunrise, settings.offsets.Sunrise || 0);
+        const dhuhrBase = applyMinuteOffset(day.timings.Dhuhr, settings.offsets.Dhuhr || 0);
+        const duhaWin = computeDuhaWindow(
+          sunriseBase,
+          dhuhrBase,
+          settings.duhaMinutesAfterSunrise
+        );
+        const duhaMs = cityWallClockToEpochMs(day.dateKey, duhaWin.startHHMM, city.timezone);
+        if (duhaMs > nowMs + 5000) {
+          const formattedDuha = formatTimeDisplay(duhaWin.startHHMM, settings.timeFormat);
+          const formattedEnd = formatTimeDisplay(duhaWin.endHHMM, settings.timeFormat);
+          alarms.push({
+            id: 1000 + dayIdx * 100 + 74,
+            triggerAtMs: duhaMs,
+            kind: 'pre',
+            title: 'حان وقت صلاة الضحى',
+            body: `${city.nameAr} · ${formattedDuha} (يستمر وقتها حتى ${formattedEnd})`,
+            audioAsset: toAndroidAssetPath(getFajrAlarmAudioPath('gentle_pulse')),
+          });
+        }
+      }
     });
 
     // Attach next prayer label/time ONLY to main prayer Adhan alarms (exclude Fajr alarm / 1st Adhans)
@@ -1016,6 +1063,8 @@ export default function App() {
     settings.fajrFirstAdhanMinutesBefore,
     settings.jumuahFirstAdhanEnabled,
     settings.jumuahFirstAdhanMinutesBefore,
+    settings.duhaReminderEnabled,
+    settings.duhaMinutesAfterSunrise,
     settings.iqamahEnabled,
     settings.iqamahPreset,
     settings.iqamahDelays,
@@ -1494,12 +1543,25 @@ export default function App() {
         }
       );
     });
+
+    // Optional Duha prayer reminder in browser
+    if (settings.duhaReminderEnabled && todayDuhaWindow.startHHMM === currentHHMM) {
+      const duhaTriggerId = `${cityNowParts.dateKey}_duha_${settings.duhaMinutesAfterSunrise}`;
+      if (!triggeredEventsRef.current.has(duhaTriggerId)) {
+        triggeredEventsRef.current.add(duhaTriggerId);
+        triggerReminderVibration();
+        showTransientBanner(
+          `حان وقت صلاة الضحى (${formatTimeDisplay(todayDuhaWindow.startHHMM, settings.timeFormat)} – ${formatTimeDisplay(todayDuhaWindow.endHHMM, settings.timeFormat)})`
+        );
+      }
+    }
   }, [
     cityNowParts.dateKey,
     cityNowParts.hour,
     cityNowParts.minute,
     cityNowParts.second,
     adjustedTodayTimings,
+    todayDuhaWindow,
     settings.alerts,
     settings.audioPreset,
     settings.prePrayerEnabled,
@@ -1508,6 +1570,8 @@ export default function App() {
     settings.fajrAlarmMinutesBefore,
     settings.fajrAlarmSound,
     settings.fajrAlarmCustomTitle,
+    settings.duhaReminderEnabled,
+    settings.duhaMinutesAfterSunrise,
     settings.fajrFirstAdhanEnabled,
     settings.fajrFirstAdhanMinutesBefore,
     settings.jumuahFirstAdhanEnabled,
@@ -1853,7 +1917,27 @@ export default function App() {
             onOpenCityPicker={() => setCityPickerOpen(true)}
             onDetectLocation={() => void handleDetectLocation(false)}
             onOpenQibla={() => setActiveTab('qibla')}
+            onOpenDuas={(category) => {
+              if (category) setDuasInitialCategory(category);
+              setActiveTab('duas');
+            }}
             onCycleAlert={handleCycleAlert}
+            onToggleDuhaReminder={() =>
+              setSettings((prev) => ({
+                ...prev,
+                duhaReminderEnabled: !prev.duhaReminderEnabled,
+              }))
+            }
+          />
+        )}
+
+        {activeTab === 'duas' && (
+          <PostPrayerDuasView
+            key={duasInitialCategory}
+            duhaWindow={todayDuhaWindow}
+            isDuhaNow={isDuhaNow}
+            timeFormat={settings.timeFormat}
+            initialCategory={duasInitialCategory}
           />
         )}
 
@@ -1868,14 +1952,14 @@ export default function App() {
       {/* Quiet Desktop Footer */}
       <footer className="hidden lg:block border-t border-[#e8e6df] dark:border-[#1b242d] py-6">
         <div className="max-w-6xl mx-auto px-6 flex items-center justify-between text-xs text-[#6a7772] dark:text-[#8696a2]">
-          <span>ميقات · مواقيت الصلاة والأذان واتجاه القبلة</span>
+          <span>ميقات · مواقيت الصلاة والأذان والأدعية واتجاه القبلة</span>
           <span>يرجى التحقق من مواقيت مسجد منطقتك عند الحاجة</span>
         </div>
       </footer>
 
       {/* Mobile Bottom Tab Bar (Thumb Zone) */}
       <nav
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 pt-1.5 pb-safe bg-white/98 dark:bg-[#111820]/98 border-t border-[#e6e4de] dark:border-[#1f2933] grid grid-cols-2"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 pt-1.5 pb-safe bg-white/98 dark:bg-[#111820]/98 border-t border-[#e6e4de] dark:border-[#1f2933] grid grid-cols-3"
         aria-label="شريط التنقل السفلي"
       >
         {NAV_ITEMS.map((item) => {

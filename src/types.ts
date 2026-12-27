@@ -1,4 +1,4 @@
-export type TabId = 'times' | 'qibla';
+export type TabId = 'times' | 'duas' | 'qibla';
 
 export type PrayerKey = 'Fajr' | 'Sunrise' | 'Dhuhr' | 'Asr' | 'Maghrib' | 'Isha';
 
@@ -74,6 +74,8 @@ export interface AppSettings {
   fajrFirstAdhanMinutesBefore: number;
   jumuahFirstAdhanEnabled: boolean;
   jumuahFirstAdhanMinutesBefore: number;
+  duhaReminderEnabled: boolean;
+  duhaMinutesAfterSunrise: number;
   duaAfterAdhanEnabled: boolean;
   duaPreset: DuaPresetId;
   iqamahEnabled: boolean;

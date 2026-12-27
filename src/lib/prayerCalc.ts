@@ -476,3 +476,43 @@ export function isNightTime(
   const maghribSec = timeToSeconds(timings.Maghrib);
   return secondsSinceMidnight < sunriseSec || secondsSinceMidnight >= maghribSec;
 }
+
+export interface DuhaWindowInfo {
+  startHHMM: string;
+  bestHHMM: string;
+  endHHMM: string;
+  startSec: number;
+  endSec: number;
+}
+
+/**
+ * Computes Duha prayer window:
+ * - Start: ~15 min after sunrise (when the sun rises a spear's length above the horizon)
+ * - End: 10 min before Dhuhr (before solar zenith / zawal)
+ * - Best time: midpoint between sunrise and Dhuhr (when the sun's heat intensifies)
+ */
+export function computeDuhaWindow(
+  sunriseHHMM: string,
+  dhuhrHHMM: string,
+  minutesAfterSunrise = 15
+): DuhaWindowInfo {
+  const safeOffset = Math.max(10, Math.min(60, Math.round(minutesAfterSunrise)));
+  const startHHMM = applyMinuteOffset(sunriseHHMM, safeOffset);
+  const endHHMM = applyMinuteOffset(dhuhrHHMM, -10);
+  const sunriseSec = timeToSeconds(sunriseHHMM);
+  const startSec = timeToSeconds(startHHMM);
+  const dhuhrSec = timeToSeconds(dhuhrHHMM);
+  const endSec = Math.max(startSec + 60, timeToSeconds(endHHMM));
+  const bestOffsetMin = Math.max(
+    safeOffset + 15,
+    Math.round(((dhuhrSec - sunriseSec) / 60) * 0.5)
+  );
+  const bestHHMM = applyMinuteOffset(sunriseHHMM, bestOffsetMin);
+  return {
+    startHHMM,
+    bestHHMM,
+    endHHMM,
+    startSec,
+    endSec,
+  };
+}

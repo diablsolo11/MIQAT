@@ -48,6 +48,7 @@ const PRE_PRAYER_OPTIONS = [5, 10, 15, 20, 30];
 const FAJR_ALARM_OPTIONS = [15, 30, 45, 60, 90];
 const FAJR_FIRST_ADHAN_OPTIONS = [10, 15, 20, 30, 45, 60];
 const JUMUAH_FIRST_ADHAN_OPTIONS = [15, 20, 30, 45, 60];
+const DUHA_OFFSET_OPTIONS = [15, 20, 30, 45];
 
 type SettingsSection = 'adhan' | 'times' | 'alerts';
 
@@ -797,6 +798,67 @@ export function SettingsModal({
                           type="button"
                           onClick={() =>
                             onUpdateSettings({ jumuahFirstAdhanMinutesBefore: mins })
+                          }
+                          className={`px-3 py-1.5 rounded-lg text-xs font-medium tabular-nums whitespace-nowrap transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-[#0f5c4d]/12 text-[#0f5c4d] dark:bg-[#2ea88e]/18 dark:text-[#66d9be]'
+                              : 'bg-[#f4f3ef] text-[#5d6b66] hover:bg-[#ebe9e2] dark:bg-[#172029] dark:text-[#9aa9b5]'
+                          }`}
+                        >
+                          {mins} د
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+
+              {/* Optional Duha Prayer Reminder */}
+              <section className="space-y-3 pb-5 border-b border-[#f0eee9] dark:border-[#1d2732]">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-sm font-medium">تذكير صلاة الضحى</div>
+                    <div className="text-xs text-[#64726d] dark:text-[#91a0ac]">
+                      تنبيه لطيف عند دخول وقت صلاة الضحى بعد الشروق
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={settings.duhaReminderEnabled}
+                    aria-label="تفعيل تذكير صلاة الضحى"
+                    onClick={() =>
+                      onUpdateSettings({
+                        duhaReminderEnabled: !settings.duhaReminderEnabled,
+                      })
+                    }
+                    className={`relative w-12 h-7 rounded-full transition-colors shrink-0 cursor-pointer ${
+                      settings.duhaReminderEnabled
+                        ? 'bg-[#0f5c4d] dark:bg-[#2ea88e]'
+                        : 'bg-[#d8d5cc] dark:bg-[#2a3744]'
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-1 w-5 h-5 rounded-full bg-white shadow-xs transition-all ${
+                        settings.duhaReminderEnabled ? 'right-1' : 'right-6'
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {settings.duhaReminderEnabled && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-xs text-[#64726d] dark:text-[#91a0ac] ml-2">
+                      بعد الشروق بـ:
+                    </span>
+                    {DUHA_OFFSET_OPTIONS.map((mins) => {
+                      const active = (settings.duhaMinutesAfterSunrise ?? 15) === mins;
+                      return (
+                        <button
+                          key={mins}
+                          type="button"
+                          onClick={() =>
+                            onUpdateSettings({ duhaMinutesAfterSunrise: mins })
                           }
                           className={`px-3 py-1.5 rounded-lg text-xs font-medium tabular-nums whitespace-nowrap transition-colors cursor-pointer ${
                             active

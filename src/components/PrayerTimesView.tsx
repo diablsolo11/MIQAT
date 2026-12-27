@@ -1,12 +1,16 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import {
+  Bell,
   BellOff,
+  BookOpen,
   Compass,
   LocateFixed,
   MapPin,
+  Sun,
   Volume2,
 } from 'lucide-react';
 import { CALCULATION_METHODS } from '../data/cities';
+import type { DuaCategoryId } from '../data/postPrayerDuas';
 import { AUDIO_PRESETS } from '../lib/adhanAudio';
 import { formatDetailedLocationAr } from '../lib/geolocation';
 import {
@@ -14,6 +18,7 @@ import {
   PRAYER_ORDER,
   PRAYER_SUBTITLES,
   applyMinuteOffset,
+  computeDuhaWindow,
   formatCountdown,
   formatTimeDisplay,
   timeToSeconds,
@@ -64,7 +69,9 @@ interface PrayerTimesViewProps {
   onOpenCityPicker: () => void;
   onDetectLocation: () => void;
   onOpenQibla: () => void;
+  onOpenDuas: (category?: DuaCategoryId) => void;
   onCycleAlert: (key: PrayerKey) => void;
+  onToggleDuhaReminder: () => void;
 }
 
 const ALERT_MODE_LABEL: Record<AlertMode, string> = {
@@ -88,7 +95,9 @@ export function PrayerTimesView({
   onOpenCityPicker,
   onDetectLocation,
   onOpenQibla,
+  onOpenDuas,
   onCycleAlert,
+  onToggleDuhaReminder,
 }: PrayerTimesViewProps) {
   const method =
     CALCULATION_METHODS.find((m) => m.id === settings.methodId) ?? CALCULATION_METHODS[0];
@@ -248,14 +257,22 @@ export function PrayerTimesView({
           </div>
 
           <div className="flex flex-col items-start lg:items-end gap-2">
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
                 onClick={onOpenQibla}
-                className="min-h-[46px] px-5 py-2.5 rounded-xl bg-white text-[#102923] hover:bg-[#eaf5f1] text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+                className="min-h-[44px] px-4 sm:px-5 py-2.5 rounded-xl bg-white text-[#102923] hover:bg-[#eaf5f1] text-sm font-semibold inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
               >
                 <Compass className="w-4 h-4" />
                 <span className="tabular-nums">القبلة {Math.round(qiblaDegrees)}°</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenDuas('after_salam')}
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white/14 hover:bg-white/22 text-white border border-white/20 text-sm font-medium inline-flex items-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+              >
+                <BookOpen className="w-4 h-4" />
+                <span>أدعية بعد الصلاة</span>
               </button>
             </div>
             <p className="text-xs text-white/75">
@@ -299,85 +316,191 @@ export function PrayerTimesView({
               const alertMode: AlertMode = settings.alerts[key] === 'silent' ? 'silent' : 'adhan';
               const alertLabel = ALERT_MODE_LABEL[alertMode];
 
+              const duhaWindow =
+                key === 'Sunrise'
+                  ? computeDuhaWindow(
+                      adjustedTime,
+                      applyMinuteOffset(
+                        todaySchedule.timings.Dhuhr,
+                        settings.offsets.Dhuhr || 0
+                      ),
+                      settings.duhaMinutesAfterSunrise ?? 15
+                    )
+                  : null;
+              const isDuhaActive =
+                duhaWindow !== null &&
+                citySecondsSinceMidnight >= duhaWindow.startSec &&
+                citySecondsSinceMidnight < duhaWindow.endSec;
+              const isDuhaPassed =
+                duhaWindow !== null && citySecondsSinceMidnight >= duhaWindow.endSec;
+
               return (
-                <div
-                  key={key}
-                  className={`px-4 sm:px-6 py-3.5 sm:py-4 min-h-[64px] sm:min-h-[68px] flex items-center justify-between gap-2.5 sm:gap-4 transition-colors ${
-                    isNext
-                      ? 'bg-[#0f5c4d]/7 dark:bg-[#2ea88e]/10'
-                      : isPassed
-                      ? 'opacity-65'
-                      : 'hover:bg-[#faf9f6] dark:hover:bg-[#172029]'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2.5">
+                <Fragment key={key}>
+                  <div
+                    className={`px-4 sm:px-6 py-3.5 sm:py-4 min-h-[64px] sm:min-h-[68px] flex items-center justify-between gap-2.5 sm:gap-4 transition-colors ${
+                      isNext
+                        ? 'bg-[#0f5c4d]/7 dark:bg-[#2ea88e]/10'
+                        : isPassed
+                        ? 'opacity-65'
+                        : 'hover:bg-[#faf9f6] dark:hover:bg-[#172029]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2.5">
+                        <span
+                          className={`text-base font-semibold ${
+                            isNext
+                              ? 'text-[#0f5c4d] dark:text-[#5ad4b8]'
+                              : 'text-[#16221f] dark:text-[#eef2f0]'
+                          }`}
+                        >
+                          {PRAYER_LABELS[key]}
+                        </span>
+                        {isNext && (
+                          <span className="text-xs font-medium text-[#0f5c4d] dark:text-[#5ad4b8]">
+                            القادمة
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-[#6a7772] dark:text-[#8b9ba7] mt-0.5 tabular-nums">
+                        {PRAYER_SUBTITLES[key]}
+                        {settings.iqamahEnabled && key !== 'Sunrise' && (
+                          <>
+                            <span aria-hidden="true" className="mx-1.5">·</span>
+                            <span>
+                              الإقامة{' '}
+                              {formatTimeDisplay(
+                                applyMinuteOffset(
+                                  adjustedTime,
+                                  settings.iqamahDelays[key as ObligatoryPrayerKey]
+                                ),
+                                settings.timeFormat
+                              )}
+                            </span>
+                          </>
+                        )}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2.5 sm:gap-4 shrink-0">
                       <span
-                        className={`text-base font-semibold ${
+                        className={`text-lg sm:text-xl font-semibold tabular-nums ${
                           isNext
                             ? 'text-[#0f5c4d] dark:text-[#5ad4b8]'
                             : 'text-[#16221f] dark:text-[#eef2f0]'
                         }`}
                       >
-                        {PRAYER_LABELS[key]}
+                        {formatTimeDisplay(adjustedTime, settings.timeFormat)}
                       </span>
-                      {isNext && (
-                        <span className="text-xs font-medium text-[#0f5c4d] dark:text-[#5ad4b8]">
-                          القادمة
-                        </span>
-                      )}
+
+                      <button
+                        type="button"
+                        onClick={() => onCycleAlert(key)}
+                        title={`حالة التنبيه: ${alertLabel}`}
+                        aria-label={`تغيير تنبيه صلاة ${PRAYER_LABELS[key]} (حالياً: ${alertLabel})`}
+                        className={`min-h-[40px] px-3 rounded-xl inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                          alertMode === 'adhan'
+                            ? 'bg-[#0f5c4d]/10 text-[#0f5c4d] dark:bg-[#2ea88e]/15 dark:text-[#66d9be]'
+                            : 'bg-[#f2f1ec] text-[#6d7a75] dark:bg-[#1b242e] dark:text-[#8998a4]'
+                        }`}
+                      >
+                        {alertMode === 'adhan' ? (
+                          <Volume2 className="w-3.5 h-3.5" />
+                        ) : (
+                          <BellOff className="w-3.5 h-3.5" />
+                        )}
+                        <span className="hidden sm:inline">{alertLabel}</span>
+                      </button>
                     </div>
-                    <p className="text-xs text-[#6a7772] dark:text-[#8b9ba7] mt-0.5 tabular-nums">
-                      {PRAYER_SUBTITLES[key]}
-                      {settings.iqamahEnabled && key !== 'Sunrise' && (
-                        <>
-                          <span aria-hidden="true" className="mx-1.5">·</span>
-                          <span>
-                            الإقامة{' '}
-                            {formatTimeDisplay(
-                              applyMinuteOffset(
-                                adjustedTime,
-                                settings.iqamahDelays[key as ObligatoryPrayerKey]
-                              ),
-                              settings.timeFormat
-                            )}
+                  </div>
+
+                  {/* Duha Prayer Row (between Sunrise and Dhuhr) */}
+                  {duhaWindow && (
+                    <div
+                      className={`px-4 sm:px-6 py-3.5 sm:py-4 min-h-[64px] sm:min-h-[68px] flex items-center justify-between gap-2.5 sm:gap-4 transition-colors ${
+                        isDuhaActive
+                          ? 'bg-[#9a7b3e]/9 dark:bg-[#d4af5a]/10'
+                          : isDuhaPassed
+                          ? 'opacity-65'
+                          : 'bg-[#fcfbf8] dark:bg-[#111820] hover:bg-[#faf9f6] dark:hover:bg-[#172029]'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                          <span
+                            className={`text-base font-semibold inline-flex items-center gap-1.5 ${
+                              isDuhaActive
+                                ? 'text-[#8c6b2d] dark:text-[#ecc878]'
+                                : 'text-[#16221f] dark:text-[#eef2f0]'
+                            }`}
+                          >
+                            <Sun className="w-4 h-4 text-[#9a7b3e] dark:text-[#e6c47a] shrink-0" />
+                            <span>صلاة الضحى</span>
                           </span>
-                        </>
-                      )}
-                    </p>
-                  </div>
+                          <span className="text-xs font-medium text-[#9a7b3e] dark:text-[#e6c47a]">
+                            {isDuhaActive ? 'وقتها الآن' : 'سُنّة'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#6a7772] dark:text-[#8b9ba7] mt-0.5 tabular-nums flex flex-wrap items-center gap-x-1.5">
+                          <span>
+                            حتى {formatTimeDisplay(duhaWindow.endHHMM, settings.timeFormat)}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <span>
+                            الأفضل {formatTimeDisplay(duhaWindow.bestHHMM, settings.timeFormat)}
+                          </span>
+                          <span aria-hidden="true">·</span>
+                          <button
+                            type="button"
+                            onClick={() => onOpenDuas('duha_duas')}
+                            className="text-[#0f5c4d] dark:text-[#5ad4b8] font-medium hover:underline cursor-pointer"
+                          >
+                            أدعية الضحى
+                          </button>
+                        </p>
+                      </div>
 
-                  <div className="flex items-center gap-2.5 sm:gap-4 shrink-0">
-                    <span
-                      className={`text-lg sm:text-xl font-semibold tabular-nums ${
-                        isNext
-                          ? 'text-[#0f5c4d] dark:text-[#5ad4b8]'
-                          : 'text-[#16221f] dark:text-[#eef2f0]'
-                      }`}
-                    >
-                      {formatTimeDisplay(adjustedTime, settings.timeFormat)}
-                    </span>
+                      <div className="flex items-center gap-2.5 sm:gap-4 shrink-0">
+                        <span
+                          className={`text-lg sm:text-xl font-semibold tabular-nums ${
+                            isDuhaActive
+                              ? 'text-[#8c6b2d] dark:text-[#ecc878]'
+                              : 'text-[#16221f] dark:text-[#eef2f0]'
+                          }`}
+                        >
+                          {formatTimeDisplay(duhaWindow.startHHMM, settings.timeFormat)}
+                        </span>
 
-                    <button
-                      type="button"
-                      onClick={() => onCycleAlert(key)}
-                      title={`حالة التنبيه: ${alertLabel}`}
-                      aria-label={`تغيير تنبيه صلاة ${PRAYER_LABELS[key]} (حالياً: ${alertLabel})`}
-                      className={`min-h-[40px] px-3 rounded-xl inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
-                        alertMode === 'adhan'
-                          ? 'bg-[#0f5c4d]/10 text-[#0f5c4d] dark:bg-[#2ea88e]/15 dark:text-[#66d9be]'
-                          : 'bg-[#f2f1ec] text-[#6d7a75] dark:bg-[#1b242e] dark:text-[#8998a4]'
-                      }`}
-                    >
-                      {alertMode === 'adhan' ? (
-                        <Volume2 className="w-3.5 h-3.5" />
-                      ) : (
-                        <BellOff className="w-3.5 h-3.5" />
-                      )}
-                      <span className="hidden sm:inline">{alertLabel}</span>
-                    </button>
-                  </div>
-                </div>
+                        <button
+                          type="button"
+                          onClick={onToggleDuhaReminder}
+                          title={
+                            settings.duhaReminderEnabled
+                              ? 'تذكير صلاة الضحى مفعّل'
+                              : 'تذكير صلاة الضحى متوقف'
+                          }
+                          aria-label={`تغيير تذكير صلاة الضحى (حالياً: ${
+                            settings.duhaReminderEnabled ? 'مفعّل' : 'صامت'
+                          })`}
+                          className={`min-h-[40px] px-3 rounded-xl inline-flex items-center gap-1.5 text-xs font-medium whitespace-nowrap transition-colors cursor-pointer ${
+                            settings.duhaReminderEnabled
+                              ? 'bg-[#9a7b3e]/14 text-[#8a6a2e] dark:bg-[#d4af5a]/18 dark:text-[#edd08a]'
+                              : 'bg-[#f2f1ec] text-[#6d7a75] dark:bg-[#1b242e] dark:text-[#8998a4]'
+                          }`}
+                        >
+                          {settings.duhaReminderEnabled ? (
+                            <Bell className="w-3.5 h-3.5" />
+                          ) : (
+                            <BellOff className="w-3.5 h-3.5" />
+                          )}
+                          <span className="hidden sm:inline">
+                            {settings.duhaReminderEnabled ? 'التذكير مفعّل' : 'صامت'}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </Fragment>
               );
             })}
           </div>
