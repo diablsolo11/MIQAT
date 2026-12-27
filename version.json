@@ -1,8 +1,8 @@
 {
-  "latest_version_code": 20514,
-  "latest_version_name": "2.6.9",
-  "web_version": 1,
-  "changelog": "• إضافة صلاة الضحى مع وقتها والتذكير بها — عرض وقت بداية صلاة الضحى ونهايتها وأفضل أوقاتها داخل جدول مواقيت اليوم مع إمكانية تفعيل تذكير يومي لها.\n• قسم متكامل لأذكار وأدعية بعد الصلاة والضحى — إضافة تبويب مخصص يضم أذكار بعد السلام، ومجموعة واسعة من الأدعية المأثورة بعد الصلاة والفجر والمغرب والضحى مع عدّاد تسبيح تفاعلي وتكبير للخط.",
-  "download_url": "https://github.com/diablsolo11/MIQAT/releases/download/v2.6.9-b39/miqat-release.apk",
-  "web_bundle_url": "https://github.com/diablsolo11/MIQAT/releases/download/ota-v1-c20514/dist-web.zip"
+  "latest_version_code": 20515,
+  "latest_version_name": "2.7.0",
+  "web_version": 0,
+  "changelog": "• إضافة صلاة الضحى مع وقتها والتذكير بها — عرض وقت بداية صلاة الضحى ونهايتها وأفضل أوقاتها داخل جدول مواقيت اليوم مع إمكانية تفعيل تذكير يومي لها.\n• أصوات جديدة لدعاء بعد الأذان تعمل دون إنترنت — إضافة 5 أصوات جديدة ومتنوعة لدعاء بعد الأذان (مع الصلاة الإبراهيمية، ومع «رضينا بالله رباً»، وصوت خاشع، ومختصر، وبزيادة «إنك لا تخلف الميعاد») مع مزامنة النص على شاشة الأذان.",
+  "download_url": "https://github.com/diablsolo11/MIQAT/releases/download/v2.7.0-b41/miqat-release.apk",
+  "web_bundle_url": "https://github.com/diablsolo11/MIQAT/releases/download/v2.7.0-b41/dist-web.zip"
 }
