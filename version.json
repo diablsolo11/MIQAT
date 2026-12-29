@@ -1,8 +1,8 @@
 {
-  "latest_version_code": 20515,
-  "latest_version_name": "2.7.0",
-  "web_version": 1,
+  "latest_version_code": 20516,
+  "latest_version_name": "2.7.1",
+  "web_version": 0,
   "changelog": "• تحديث مواقيت الصلاة تلقائياً كل يوم — مزامنة المواقيت اليومية وتغطية الأسبوع القادم تلقائياً مع بداية كل يوم أو عند عودة الإنترنت مع حفظها للعمل دون اتصال.\n• إضافة صلاة الضحى مع وقتها والتذكير بها — عرض وقت بداية صلاة الضحى ونهايتها وأفضل أوقاتها داخل جدول مواقيت اليوم مع إمكانية تفعيل تذكير يومي لها.\n• أصوات جديدة لدعاء بعد الأذان تعمل دون إنترنت — إضافة 5 أصوات جديدة ومتنوعة لدعاء بعد الأذان (مع الصلاة الإبراهيمية، ومع «رضينا بالله رباً»، وصوت خاشع، ومختصر، وبزيادة «إنك لا تخلف الميعاد») مع مزامنة النص على شاشة الأذان.",
-  "download_url": "https://github.com/diablsolo11/MIQAT/releases/download/v2.7.0-b41/miqat-release.apk",
-  "web_bundle_url": "https://github.com/diablsolo11/MIQAT/releases/download/ota-v1-c20515/dist-web.zip"
+  "download_url": "https://github.com/diablsolo11/MIQAT/releases/download/v2.7.1-b43/miqat-release.apk",
+  "web_bundle_url": "https://github.com/diablsolo11/MIQAT/releases/download/v2.7.1-b43/dist-web.zip"
 }
