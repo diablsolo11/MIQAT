@@ -3835,8 +3835,9 @@ jobs:
                       conn.setInstanceFollowRedirects(false);
                       conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
                       conn.setReadTimeout(READ_TIMEOUT_MS);
+                      conn.setUseCaches(false);
                       conn.setRequestMethod("GET");
-                      conn.setRequestProperty("Cache-Control", "no-cache");
+                      conn.setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0");
                       conn.setRequestProperty("Pragma", "no-cache");
                       conn.setRequestProperty("User-Agent", "Miqat-Android/" + BuildConfig.VERSION_NAME);
 
@@ -3864,7 +3865,13 @@ jobs:
               }
 
               public static String fetchVersionJson(String urlStr) throws IOException {
-                  HttpURLConnection conn = openTrustedConnection(urlStr);
+                  String freshUrl = urlStr;
+                  if (freshUrl != null && !freshUrl.contains("?")) {
+                      freshUrl = freshUrl + "?t=" + System.currentTimeMillis();
+                  } else if (freshUrl != null) {
+                      freshUrl = freshUrl + "&t=" + System.currentTimeMillis();
+                  }
+                  HttpURLConnection conn = openTrustedConnection(freshUrl);
                   try (InputStream in = new BufferedInputStream(conn.getInputStream());
                        ByteArrayOutputStream baos = new ByteArrayOutputStream()) {
                       byte[] buf = new byte[4096];
@@ -4136,6 +4143,16 @@ jobs:
                           showUpdateNotification(context, info);
                       } else {
                           clearSavedUpdateInfo(context);
+                          OtaInfo ota = parseOtaJson(body, context);
+                          if (ota != null) {
+                              UpdateInfo otaNotif = new UpdateInfo(
+                                  BuildConfig.VERSION_CODE + 1,
+                                  BuildConfig.VERSION_NAME + " (تحديث)",
+                                  ota.changelog,
+                                  ota.bundleUrl
+                              );
+                              showUpdateNotification(context, otaNotif);
+                          }
                       }
                       return true;
                   } catch (Exception e) {
@@ -4299,6 +4316,7 @@ jobs:
               private final AtomicBoolean isCancelled = new AtomicBoolean(false);
 
               private volatile UpdateNotifier.UpdateInfo currentUpdateInfo = null;
+              private volatile UpdateNotifier.OtaInfo currentOtaInfo = null;
               private volatile String currentStatus = "idle";
               private volatile int currentProgress = -1;
               private volatile long currentDownloadedBytes = 0L;
@@ -4324,7 +4342,7 @@ jobs:
 
               public boolean isUpdateRequired() {
                   UpdateNotifier.UpdateInfo info = currentUpdateInfo;
-                  return info != null && info.versionCode > BuildConfig.VERSION_CODE;
+                  return (info != null && info.versionCode > BuildConfig.VERSION_CODE) || currentOtaInfo != null;
               }
 
               public void checkForUpdateOnLaunch() {
@@ -4336,7 +4354,7 @@ jobs:
                   if (resumePendingInstallIfReady()) {
                       return;
                   }
-                  if (isDownloading.get()) {
+                  if (isDownloading.get() || isDownloadingOta.get()) {
                       emitState(currentStatus, currentProgress, currentDownloadedBytes, currentTotalBytes, currentErrorMessage);
                       return;
                   }
@@ -4355,6 +4373,15 @@ jobs:
               }
 
               public void startUpdateFromWeb() {
+                  UpdateNotifier.OtaInfo ota = currentOtaInfo;
+                  if (ota != null) {
+                      if (isDownloadingOta.get() || isDownloading.get()) {
+                          return;
+                      }
+                      downloadAndApplyOta(ota, true);
+                      return;
+                  }
+
                   UpdateNotifier.UpdateInfo info = currentUpdateInfo;
                   if (info == null) {
                       info = UpdateNotifier.getSavedUpdateInfo(activity);
@@ -4364,7 +4391,7 @@ jobs:
                       emitIdle();
                       return;
                   }
-                  if (isDownloading.get()) {
+                  if (isDownloading.get() || isDownloadingOta.get()) {
                       return;
                   }
 
@@ -4380,7 +4407,7 @@ jobs:
               }
 
               public void cancelDownloadFromWeb() {
-                  if (isDownloading.get()) {
+                  if (isDownloading.get() || isDownloadingOta.get()) {
                       isCancelled.set(true);
                   } else if (isUpdateRequired()) {
                       emitState("available", -1, 0L, 0L, "");
@@ -4442,19 +4469,20 @@ jobs:
               }
 
               private void enforceUpdateOrCheck(boolean manual) {
-                  if (isDownloading.get()) {
+                  if (isDownloading.get() || isDownloadingOta.get()) {
                       return;
                   }
 
                   UpdateNotifier.UpdateInfo cached = UpdateNotifier.getSavedUpdateInfo(activity);
                   if (cached != null) {
+                      currentOtaInfo = null;
                       currentUpdateInfo = cached;
                       if (!"permission_required".equals(currentStatus) && !"error".equals(currentStatus)) {
                           emitState("available", -1, 0L, 0L, "");
                       } else {
                           emitState(currentStatus, currentProgress, currentDownloadedBytes, currentTotalBytes, currentErrorMessage);
                       }
-                  } else if (currentUpdateInfo != null && currentUpdateInfo.versionCode <= BuildConfig.VERSION_CODE) {
+                  } else if (currentUpdateInfo != null && currentUpdateInfo.versionCode <= BuildConfig.VERSION_CODE && currentOtaInfo == null) {
                       currentUpdateInfo = null;
                       emitIdle();
                   }
@@ -4479,31 +4507,44 @@ jobs:
                           String body = UpdateNotifier.fetchVersionJson(versionJsonUrl);
                           UpdateNotifier.UpdateInfo remote = UpdateNotifier.parseUpdateJson(body);
                           if (remote != null) {
+                              currentOtaInfo = null;
                               UpdateNotifier.saveUpdateInfo(activity, remote);
                               UpdateNotifier.showUpdateNotification(activity, remote);
                               currentUpdateInfo = remote;
-                              if (!isDownloading.get() && !awaitingPermissionInSession) {
+                              if (!isDownloading.get() && !isDownloadingOta.get() && !awaitingPermissionInSession) {
                                   emitState("available", -1, 0L, 0L, "");
                               }
                           } else {
                               UpdateNotifier.clearSavedUpdateInfo(activity);
                               clearDownloadedApkCache();
-                              currentUpdateInfo = null;
                               awaitingPermissionInSession = false;
                               setPendingInstall(false, 0);
-                              emitIdle();
                               UpdateNotifier.OtaInfo ota = UpdateNotifier.parseOtaJson(body, activity);
                               if (ota != null) {
-                                  downloadAndApplyOta(ota, manual);
-                              } else if (manual) {
-                                  showToast("أنت تستخدم أحدث إصدار من ميقات");
+                                  currentOtaInfo = ota;
+                                  currentUpdateInfo = new UpdateNotifier.UpdateInfo(
+                                      ota.versionCode,
+                                      BuildConfig.VERSION_NAME + " · تحديث فوري",
+                                      ota.changelog,
+                                      ota.bundleUrl
+                                  );
+                                  if (!isDownloading.get() && !isDownloadingOta.get()) {
+                                      emitState("available", -1, 0L, 0L, "");
+                                  }
+                              } else {
+                                  currentOtaInfo = null;
+                                  currentUpdateInfo = null;
+                                  emitIdle();
+                                  if (manual) {
+                                      showToast("أنت تستخدم أحدث إصدار من ميقات");
+                                  }
                               }
                           }
                       } catch (Exception e) {
                           UpdateNotifier.UpdateInfo fallback = UpdateNotifier.getSavedUpdateInfo(activity);
                           if (fallback != null) {
                               currentUpdateInfo = fallback;
-                              if (!isDownloading.get() && !awaitingPermissionInSession) {
+                              if (!isDownloading.get() && !isDownloadingOta.get() && !awaitingPermissionInSession) {
                                   emitState("available", -1, 0L, 0L, "");
                               }
                           } else if (manual) {
@@ -4818,11 +4859,15 @@ jobs:
 
               private void downloadAndApplyOta(final UpdateNotifier.OtaInfo ota, final boolean manual) {
                   if (ota == null || !UpdateNotifier.isTrustedGitHubUrl(ota.bundleUrl)) {
+                      emitState("error", -1, 0L, 0L, "رابط التحديث غير صالح.");
                       return;
                   }
                   if (!isDownloadingOta.compareAndSet(false, true)) {
                       return;
                   }
+                  isCancelled.set(false);
+                  emitState("downloading", 0, 0L, 0L, "");
+
                   executor.execute(() -> {
                       File cacheDir = new File(activity.getCacheDir(), UPDATES_SUBDIR);
                       File zipFile = new File(cacheDir, OTA_ZIP_TEMP);
@@ -4844,22 +4889,41 @@ jobs:
                           }
 
                           long downloaded = 0L;
+                          int lastPct = -1;
+                          long lastEmitMs = 0L;
                           try (InputStream in = new BufferedInputStream(conn.getInputStream());
                                FileOutputStream out = new FileOutputStream(zipFile)) {
                               byte[] buf = new byte[16 * 1024];
                               int n;
                               while ((n = in.read(buf)) != -1) {
                                   if (isCancelled.get()) {
-                                      throw new IOException("OTA cancelled");
+                                      throw new InterruptedException("OTA cancelled");
                                   }
                                   downloaded += n;
                                   if (downloaded > MAX_OTA_ZIP_BYTES) {
                                       throw new IOException("OTA zip exceeded size limit");
                                   }
                                   out.write(buf, 0, n);
+
+                                  int pct = totalBytes > 0
+                                      ? (int) Math.min(95L, (downloaded * 95L) / totalBytes)
+                                      : -1;
+                                  long nowMs = System.currentTimeMillis();
+                                  if ((pct >= 0 && pct != lastPct && (nowMs - lastEmitMs >= 80L || pct == 95))
+                                      || (pct < 0 && nowMs - lastEmitMs >= 200L)) {
+                                      lastPct = pct;
+                                      lastEmitMs = nowMs;
+                                      emitState("downloading", pct, downloaded, Math.max(0L, totalBytes), "");
+                                  }
                               }
                               out.flush();
                           }
+
+                          if (isCancelled.get()) {
+                              throw new InterruptedException("OTA cancelled");
+                          }
+
+                          emitState("installing", 98, downloaded, Math.max(downloaded, totalBytes), "");
 
                           if (!isValidZipApk(zipFile)) {
                               throw new IOException("Downloaded OTA bundle is not a valid zip");
@@ -4873,6 +4937,9 @@ jobs:
                           try (ZipInputStream zis = new ZipInputStream(new BufferedInputStream(new FileInputStream(zipFile)))) {
                               ZipEntry entry;
                               while ((entry = zis.getNextEntry()) != null) {
+                                  if (isCancelled.get()) {
+                                      throw new InterruptedException("OTA cancelled");
+                                  }
                                   String entryName = entry.getName();
                                   if (entryName == null || entryName.trim().isEmpty()) {
                                       zis.closeEntry();
@@ -4923,19 +4990,31 @@ jobs:
                           UpdateNotifier.cleanupOldOtaDirs(activity, appliedPath);
                           if (zipFile.exists()) zipFile.delete();
 
+                          currentOtaInfo = null;
+                          currentUpdateInfo = null;
+                          emitIdle();
+
                           final OtaListener listener = otaListener;
                           runOnUi(() -> {
-                              showToast("تم تحديث واجهة التطبيق تلقائياً");
+                              showToast("تم تطبيق التحديث بنجاح");
                               if (listener != null) {
                                   listener.onOtaReady(appliedPath, ota.webVersion);
                               }
                           });
+                      } catch (InterruptedException cancelled) {
+                          if (zipFile.exists()) zipFile.delete();
+                          UpdateNotifier.deleteRecursively(stagingDir);
+                          emitState("available", -1, 0L, 0L, "");
                       } catch (Exception e) {
                           if (zipFile.exists()) zipFile.delete();
                           UpdateNotifier.deleteRecursively(stagingDir);
-                          if (manual) {
-                              showToast("تعذر تحميل تحديث الواجهة الآن.");
-                          }
+                          emitState(
+                              "error",
+                              -1,
+                              0L,
+                              0L,
+                              "تعذر تحميل التحديث. تحقق من اتصالك بالإنترنت ثم اضغط «تحديث الآن» للمحاولة مجدداً."
+                          );
                       } finally {
                           if (conn != null) conn.disconnect();
                           isDownloadingOta.set(false);
@@ -5487,6 +5566,7 @@ jobs:
                           if (getBridge() != null && otaPath != null && !otaPath.isEmpty()) {
                               getBridge().setServerBasePath(otaPath);
                           }
+                          recreate();
                       } catch (Exception ignored) {
                       }
                   }));
