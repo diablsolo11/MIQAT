@@ -87,8 +87,9 @@ import {
   calculatePrayerScheduleOffline,
   computeDuhaWindow,
   computeQiblaBearing,
-  fetchMonthlyFromAladhan,
+  fetchDailyWindowFromAladhan,
   formatTimeDisplay,
+  getCachedDailyWindow,
   getCityNowParts,
   getTimezoneOffsetHours,
   isNightTime,
@@ -315,6 +316,9 @@ export default function App() {
 
   const [now, setNow] = useState<Date>(() => new Date());
   const [apiMonthSchedules, setApiMonthSchedules] = useState<PrayerSchedule[]>([]);
+  const [prayerSyncedToday, setPrayerSyncedToday] = useState(false);
+  const lastDailySyncKeyRef = useRef<string>('');
+  const syncInFlightRef = useRef<boolean>(false);
 
   // Audio playback state
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
@@ -521,36 +525,106 @@ export default function App() {
     };
   }, []);
 
-  // Fetch accurate monthly schedule from Aladhan API when city/method/school/month changes
+  // Daily automatic prayer times sync (on startup, daily at midnight rollover, app resume, and reconnect)
   const cityNowParts = useMemo(
     () => getCityNowParts(city.timezone, now),
     [city.timezone, now]
   );
 
-  useEffect(() => {
-    let cancelled = false;
-    setApiMonthSchedules([]);
+  const runDailyPrayerSync = useCallback(
+    async (forceRefresh: boolean) => {
+      if (syncInFlightRef.current) return;
+      const targetKey = `${city.lat.toFixed(3)}_${city.lng.toFixed(3)}_${settings.methodId}_${settings.asrSchool}_${cityNowParts.dateKey}`;
+      if (!forceRefresh && lastDailySyncKeyRef.current === targetKey) {
+        return;
+      }
 
-    fetchMonthlyFromAladhan(
+      syncInFlightRef.current = true;
+      try {
+        const { rows, refreshed } = await fetchDailyWindowFromAladhan(
+          city,
+          settings.methodId,
+          settings.asrSchool,
+          cityNowParts.year,
+          cityNowParts.month,
+          cityNowParts.day,
+          forceRefresh
+        );
+        if (rows.length > 0) {
+          setApiMonthSchedules(rows);
+        }
+        if (refreshed) {
+          lastDailySyncKeyRef.current = targetKey;
+          setPrayerSyncedToday(true);
+        }
+      } catch {
+        // Gracefully remain on cached API or built-in astronomical calculator
+      } finally {
+        syncInFlightRef.current = false;
+      }
+    },
+    [
       city,
       settings.methodId,
       settings.asrSchool,
       cityNowParts.year,
-      cityNowParts.month
-    )
-      .then((rows) => {
-        if (!cancelled && rows.length > 0) {
-          setApiMonthSchedules(rows);
-        }
-      })
-      .catch(() => {
-        // Gracefully remain on built-in astronomical calculator
-      });
+      cityNowParts.month,
+      cityNowParts.day,
+      cityNowParts.dateKey,
+    ]
+  );
 
-    return () => {
-      cancelled = true;
+  useEffect(() => {
+    const targetKey = `${city.lat.toFixed(3)}_${city.lng.toFixed(3)}_${settings.methodId}_${settings.asrSchool}_${cityNowParts.dateKey}`;
+    const cached = getCachedDailyWindow(
+      city,
+      settings.methodId,
+      settings.asrSchool,
+      cityNowParts.year,
+      cityNowParts.month,
+      cityNowParts.day,
+      cityNowParts.dateKey
+    );
+
+    setApiMonthSchedules(cached.rows);
+    setPrayerSyncedToday(cached.isSyncedToday);
+    if (cached.isSyncedToday) {
+      lastDailySyncKeyRef.current = targetKey;
+      return;
+    }
+
+    lastDailySyncKeyRef.current = '';
+    void runDailyPrayerSync(true);
+  }, [
+    city,
+    settings.methodId,
+    settings.asrSchool,
+    cityNowParts.year,
+    cityNowParts.month,
+    cityNowParts.day,
+    cityNowParts.dateKey,
+    runDailyPrayerSync,
+  ]);
+
+  useEffect(() => {
+    const syncIfNeeded = () => {
+      const targetKey = `${city.lat.toFixed(3)}_${city.lng.toFixed(3)}_${settings.methodId}_${settings.asrSchool}_${cityNowParts.dateKey}`;
+      if (lastDailySyncKeyRef.current !== targetKey) {
+        void runDailyPrayerSync(true);
+      }
     };
-  }, [city, settings.methodId, settings.asrSchool, cityNowParts.year, cityNowParts.month]);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncIfNeeded();
+      }
+    };
+    window.addEventListener('online', syncIfNeeded);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('online', syncIfNeeded);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [city, settings.methodId, settings.asrSchool, cityNowParts.dateKey, runDailyPrayerSync]);
 
   // Stop audio on unmount
   useEffect(() => {
@@ -1906,6 +1980,7 @@ export default function App() {
             qiblaDegrees={qiblaDegrees}
             locating={locating}
             locationNotice={locationNotice}
+            prayerSyncedToday={prayerSyncedToday}
             onOpenCityPicker={() => setCityPickerOpen(true)}
             onDetectLocation={() => void handleDetectLocation(false)}
             onOpenQibla={() => setActiveTab('qibla')}

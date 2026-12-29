@@ -64,6 +64,7 @@ interface PrayerTimesViewProps {
   qiblaDegrees: number;
   locating: boolean;
   locationNotice: string | null;
+  prayerSyncedToday: boolean;
   onOpenCityPicker: () => void;
   onDetectLocation: () => void;
   onOpenQibla: () => void;
@@ -89,6 +90,7 @@ export function PrayerTimesView({
   qiblaDegrees,
   locating,
   locationNotice,
+  prayerSyncedToday,
   onOpenCityPicker,
   onDetectLocation,
   onOpenQibla,
@@ -282,7 +284,11 @@ export function PrayerTimesView({
               <p className="text-xs text-[#64726d] dark:text-[#91a0ac] mt-0.5">
                 {method.shortAr}
                 <span aria-hidden="true" className="mx-1.5">·</span>
-                {todaySchedule.source === 'api' ? 'توقيت مباشر' : 'حساب فلكي محلي'}
+                {todaySchedule.source === 'api'
+                  ? prayerSyncedToday
+                    ? 'توقيت مباشر · محدث اليوم'
+                    : 'توقيت مباشر · يتحدّث يومياً'
+                  : 'حساب فلكي محلي'}
               </p>
             </div>
             <p className="text-xs text-[#64726d] dark:text-[#91a0ac]">

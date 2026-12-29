@@ -362,27 +362,96 @@ interface AladhanDay {
   };
 }
 
-const apiCache = new Map<string, PrayerSchedule[]>();
+export interface CachedMonthSchedules {
+  rows: PrayerSchedule[];
+  fetchedDateKey: string;
+  fetchedAtMs: number;
+}
 
-/** Fetch live prayer schedule for a month from Aladhan API (with smart caching). */
-export async function fetchMonthlyFromAladhan(
+const STORAGE_PRAYER_API_CACHE = 'miqat_api_prayer_cache_v1';
+const MAX_STORED_MONTH_CACHES = 6;
+const apiCache = new Map<string, CachedMonthSchedules>();
+let storageHydrated = false;
+
+function buildMonthCacheKey(
   city: CityLocation,
   methodId: number,
   asrSchool: AsrSchool,
   year: number,
   month: number
+): string {
+  return `${city.lat.toFixed(3)}_${city.lng.toFixed(3)}_${methodId}_${asrSchool}_${year}_${month}`;
+}
+
+function hydrateStorageCache(): void {
+  if (storageHydrated) return;
+  storageHydrated = true;
+  try {
+    const raw = localStorage.getItem(STORAGE_PRAYER_API_CACHE);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, CachedMonthSchedules>;
+    if (!parsed || typeof parsed !== 'object') return;
+    for (const [k, v] of Object.entries(parsed)) {
+      if (v && Array.isArray(v.rows) && typeof v.fetchedDateKey === 'string') {
+        apiCache.set(k, v);
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function persistStorageCache(): void {
+  try {
+    const entries = Array.from(apiCache.entries())
+      .sort((a, b) => (b[1].fetchedAtMs || 0) - (a[1].fetchedAtMs || 0))
+      .slice(0, MAX_STORED_MONTH_CACHES);
+    const obj: Record<string, CachedMonthSchedules> = {};
+    for (const [k, v] of entries) {
+      obj[k] = v;
+    }
+    localStorage.setItem(STORAGE_PRAYER_API_CACHE, JSON.stringify(obj));
+  } catch {
+    // ignore quota errors
+  }
+}
+
+export function getCachedMonthlyFromAladhan(
+  city: CityLocation,
+  methodId: number,
+  asrSchool: AsrSchool,
+  year: number,
+  month: number
+): CachedMonthSchedules | null {
+  hydrateStorageCache();
+  const key = buildMonthCacheKey(city, methodId, asrSchool, year, month);
+  return apiCache.get(key) ?? null;
+}
+
+/** Fetch live prayer schedule for a month from Aladhan API (with persistent daily cache). */
+export async function fetchMonthlyFromAladhan(
+  city: CityLocation,
+  methodId: number,
+  asrSchool: AsrSchool,
+  year: number,
+  month: number,
+  forceRefresh = false
 ): Promise<PrayerSchedule[]> {
-  const cacheKey = `${city.lat.toFixed(3)}_${city.lng.toFixed(3)}_${methodId}_${asrSchool}_${year}_${month}`;
-  if (apiCache.has(cacheKey)) {
-    return apiCache.get(cacheKey)!;
+  hydrateStorageCache();
+  const cacheKey = buildMonthCacheKey(city, methodId, asrSchool, year, month);
+  if (!forceRefresh && apiCache.has(cacheKey)) {
+    return apiCache.get(cacheKey)!.rows;
   }
 
   const url = `https://api.aladhan.com/v1/calendar/${year}/${month}?latitude=${city.lat}&longitude=${city.lng}&method=${methodId}&school=${asrSchool}&timezonestring=${encodeURIComponent(city.timezone)}`;
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 5000);
+  const timeout = window.setTimeout(() => controller.abort(), 7000);
 
   try {
-    const response = await fetch(url, { signal: controller.signal });
+    const response = await fetch(url, {
+      signal: controller.signal,
+      cache: forceRefresh ? 'no-store' : 'default',
+    });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const payload = await response.json();
     const rows: AladhanDay[] = Array.isArray(payload?.data) ? payload.data : [];
@@ -411,12 +480,98 @@ export async function fetchMonthlyFromAladhan(
     });
 
     if (parsed.length > 0) {
-      apiCache.set(cacheKey, parsed);
+      const todayParts = getCityNowParts(city.timezone, new Date());
+      apiCache.set(cacheKey, {
+        rows: parsed,
+        fetchedDateKey: todayParts.dateKey,
+        fetchedAtMs: Date.now(),
+      });
+      persistStorageCache();
     }
     return parsed;
   } finally {
     window.clearTimeout(timeout);
   }
+}
+
+function getWindowMonths(year: number, month: number, day: number): { year: number; month: number }[] {
+  const list = [{ year, month }];
+  if (day >= 23) {
+    const nextMonth = month === 12 ? 1 : month + 1;
+    const nextYear = month === 12 ? year + 1 : year;
+    list.push({ year: nextYear, month: nextMonth });
+  }
+  return list;
+}
+
+/** Read cached API schedules covering today and the next 7 days (including month rollover). */
+export function getCachedDailyWindow(
+  city: CityLocation,
+  methodId: number,
+  asrSchool: AsrSchool,
+  year: number,
+  month: number,
+  day: number,
+  todayDateKey: string
+): { rows: PrayerSchedule[]; isSyncedToday: boolean } {
+  const months = getWindowMonths(year, month, day);
+  const combined: PrayerSchedule[] = [];
+  let isSyncedToday = months.length > 0;
+
+  for (const m of months) {
+    const cached = getCachedMonthlyFromAladhan(city, methodId, asrSchool, m.year, m.month);
+    if (cached && cached.rows.length > 0) {
+      combined.push(...cached.rows);
+      if (cached.fetchedDateKey !== todayDateKey) {
+        isSyncedToday = false;
+      }
+    } else {
+      isSyncedToday = false;
+    }
+  }
+
+  return { rows: combined, isSyncedToday };
+}
+
+/** Fetch today's month (and next month near month-end) fresh from Aladhan for daily updates. */
+export async function fetchDailyWindowFromAladhan(
+  city: CityLocation,
+  methodId: number,
+  asrSchool: AsrSchool,
+  year: number,
+  month: number,
+  day: number,
+  forceRefresh = false
+): Promise<{ rows: PrayerSchedule[]; refreshed: boolean }> {
+  const months = getWindowMonths(year, month, day);
+  const results = await Promise.allSettled(
+    months.map((m) =>
+      fetchMonthlyFromAladhan(city, methodId, asrSchool, m.year, m.month, forceRefresh)
+    )
+  );
+
+  const combined: PrayerSchedule[] = [];
+  let refreshed = false;
+
+  results.forEach((res, idx) => {
+    if (res.status === 'fulfilled' && res.value.length > 0) {
+      combined.push(...res.value);
+      refreshed = true;
+    } else {
+      const fallbackCached = getCachedMonthlyFromAladhan(
+        city,
+        methodId,
+        asrSchool,
+        months[idx].year,
+        months[idx].month
+      );
+      if (fallbackCached?.rows.length) {
+        combined.push(...fallbackCached.rows);
+      }
+    }
+  });
+
+  return { rows: combined, refreshed };
 }
 
 export interface NextPrayerInfo {
